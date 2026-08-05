@@ -1,0 +1,100 @@
+# Minimal-but-real CDH authoring record used for demos and tests.
+# Mirrors the structure of templates/full-standard.yaml in cdh-metadata-standard.
+"$schema": https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.2.0/schemas/profiles/cdh.schema.json
+cdh_schema_version: "v0.2.0"
+
+id: cdh-example-precip-anomaly
+title: Example Precipitation Anomaly (2021-2040)
+description: >
+  Demonstration dataset of projected precipitation anomaly over East Africa.
+  Not real data — used only to exercise the conversion tools.
+license: CC-BY-4.0
+access: public
+resource_type: dataset
+
+keywords:
+  - precipitation
+  - term: Climate change
+    scheme: https://www.eionet.europa.eu/gemet/
+    uri: https://www.eionet.europa.eu/gemet/en/concept/1471
+
+contact:
+  - name: Jane Doe
+    roles: [licensor, point-of-contact]
+    email: jane.doe@example.org
+    organization: Alliance of Bioversity International and CIAT
+    url: https://example.org
+
+citation:
+  title: Example Precipitation Anomaly Dataset
+  authors: [Doe Jane, Roe Richard]
+  date: "2026"
+  publisher: CGIAR Climate Data Hub
+  doi: 10.1234/example.5678
+
+spatial:
+  bbox: [21.8, -11.7, 51.4, 18.0]
+  geography: [kenya, uganda, ethiopia]
+  crs: EPSG:4326
+
+temporal:
+  start_date: "2021"
+  end_date: "2040"
+
+dimensions:
+  - name: time
+    type: temporal
+    description: Twenty-year future period.
+    values: ["2021", "2040"]
+  - name: scenario
+    type: cgiar-cdh:scenario
+    description: SSP scenarios represented in the dataset.
+    values: [ssp245, ssp585]
+
+variables:
+  - name: precip_anomaly
+    dimensions: [time, scenario]
+    description: Change in mean annual precipitation relative to the baseline.
+    data_type: float32
+    unit: mm
+  - name: suitability_class
+    dimensions: [scenario]
+    description: Categorical crop-suitability class derived from the anomaly.
+    data_type: uint8
+
+classes:
+  - variable: suitability_class
+    values:
+      - value: 0
+        label: Unsuitable
+        description: Not suitable for cultivation under this scenario.
+      - value: 1
+        label: Marginal
+        description: Suitable with significant constraints.
+      - value: 2
+        label: Suitable
+        description: Well suited for cultivation.
+
+cdh:
+  domain: [climate]
+
+climate:
+  mip_era: CMIP6
+  scenarios: [ssp245, ssp585]
+  models: [ensemble]
+
+data:
+  - name: precip-anomaly-cog
+    locations:
+      - url: https://example.org/data/precip_anomaly.tif
+        title: HTTPS
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    description: Cloud-optimized GeoTIFF of the precipitation anomaly.
+
+additional_assets:
+  - name: suitability class definitions
+    locations:
+      - url: https://example.org/data/suitability-classes.json
+    description: Full class list for suitability_class.
+    media_type: application/json
+    roles: [metadata, describedby]
