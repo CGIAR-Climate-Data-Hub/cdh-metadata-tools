@@ -28,17 +28,38 @@ uv run metadata-tools info      examples/example-dataset.yaml
 uv run metadata-tools validate  examples/example-dataset.yaml
 uv run metadata-tools generate  examples/example-dataset.yaml --schema stac
 uv run metadata-tools generate  examples/example-dataset.yaml --schema ogc-records --output rec.json
+uv run metadata-tools generate  tests/data/glw4-2020.yaml --schema stac --output catalog/
 ```
+
+`--output` takes a `.json` file or a directory. A STAC record whose `data[]`
+carries raster data becomes a Collection *and* Item files, so it needs a
+directory - asking for a single file is refused rather than silently dropping
+the Items. Records that produce one document (no raster data, or no spatial
+extent at all) write to either. `--no-validate` skips STAC schema validation, which needs network to
+fetch the extension schemas.
 
 As a library:
 
 ```python
+from pathlib import Path
+
 from cdh_metadata_tools.io import read_mcf
 from cdh_metadata_tools.model import CDHRecord
 from cdh_metadata_tools.schemas import get_schema
 
 record = CDHRecord.from_mcf(read_mcf("examples/example-dataset.yaml"))
-print(get_schema("stac").write(record))
+get_schema("stac").save(record, Path("catalog"))  # the whole graph
+get_schema("stac").encode(record)  # the Collection as a dict
+```
+
+For anything beyond serializing, work with the pystac object directly:
+
+```python
+from cdh_metadata_tools.schemas.stac import build_collection
+
+collection = build_collection(record)  # a live pystac.Collection
+collection.validate_all()
+collection.normalize_and_save("catalog")
 ```
 
 ## Layout
@@ -50,13 +71,17 @@ src/cdh_metadata_tools/
   model.py          # CDHRecord pydantic model (internal representation)
   report.py         # sanity report powering `info`
   validation.py     # optional JSON Schema validation (jsonschema + referencing)
+  extensions.py     # STAC extensions pystac does not ship, in pystac's shape
   schemas/
-    base.py         # BaseOutputSchema ABC + geometry/themes/date helpers
+    base.py         # BaseOutputSchema ABC (encode / write / save)
+    common.py       # mappings both formats share (contacts, themes, citation)
+    spatial.py      # bbox helpers
+    temporal.py     # date expansion + coverage
     stac.py         # STAC Collection encoder (+ Item expansion)
     records.py      # OGC API - Records encoder
     __init__.py     # SCHEMAS registry
 examples/           # sample record
-tests/              # pytest (+ tests/data/mapspam2020.yaml real fixture)
+tests/              # pytest (+ real fixtures in tests/data/)
 ```
 
 See [`ROADMAP.md`](ROADMAP.md) for remaining work written up as suggested issues.
@@ -70,6 +95,30 @@ DataPackage (Frictionless) is stubbed in the registry pending scope
 confirmation; it will need the `frictionless` dependency (`uv add frictionless`)
 and a mapping (the standard's crosswalk currently only covers STAC and OGC).
 
+## Where a record's parts land
+
+```
+CDH record
+├─ no spatial.bbox   →  one unlocated Item, no Collection; every entry an asset
+└─ spatial.bbox      →  a Collection, with data[] routed on media type:
+   │
+   ├─ media_type image/*            RASTER - a scene you find by space and time
+   │  ├─ no href_template           →  one asset on the {id}-data Item
+   │  └─ href_template
+   │     ├─ token names a temporal dimension  →  one Item per value, {id}-{value}
+   │     └─ every other token                 →  asset key inside that Item
+   │
+   └─ anything else                 STORE / TABLE - opened whole, nothing to search
+      ├─ no href_template           →  one Collection asset
+      └─ href_template              →  glob asset {name}, then {name}_{values}
+
+additional_assets[]                 →  always a Collection asset, whatever its media type
+```
+
+Refused, each naming its remedy: raster data with no temporal date or interval;
+a template naming two temporal dimensions; a duplicate asset key or name; and a
+single-file `--output` for a record that generates Items.
+
 ## Status
 
 MVP. STAC output validates against the official STAC schemas
@@ -78,27 +127,52 @@ MVP. STAC output validates against the official STAC schemas
 - Core crosswalk (id, title, description, dates, license, keywords, access,
   contacts/providers, citation, top-level or citation-level DOI, version,
   links).
-- **STAC output is a Collection** (per `spec/mapping-stac.md` §4.5): extent
-  (spatial bbox + temporal interval), providers, `summaries`
-  (`cgiar-cdh:scenarios`/`models`), collection-level `cgiar-cdh:*` and `themes`.
+- **A record with a spatial extent is a Collection**: extent (spatial bbox +
+  temporal interval), providers, `summaries` (`cgiar-cdh:scenarios`/`models`),
+  collection-level `cgiar-cdh:*` and `themes`. **A record without one is a
+  single unlocated Item** (`geometry: null`, no `bbox`) and no Collection: a
+  Collection extent must be real numbers, so the alternative would be a
+  fabricated global bbox matching every spatial search. That Item comes out
+  unparented, for a wider catalogue to adopt.
 - Assets with alternate locations (extra `locations[]` -> Alternate Assets).
-- Items generated from `data[]` entries with an `href_template` (one per token
-  combination; the reserved `{variable}` token expands over variable names).
-- Datacube (pinned to `datacube` v2.3.0, which validates Collections):
+- **Rasters become Items, stores and tables stay Collection assets.** Routed on
+  media type: `image/*` is a scene you find by space and time, and only Items
+  are searchable - STACIT, odc-stac, stackstac and a stac-geoparquet mirror all
+  read Items, never Collection assets. A Zarr store or a Parquet table is opened
+  whole, so it has nothing to search for and stays on the Collection.
+- One Item per temporal position, carrying that position's `href_template`
+  files as assets keyed by the remaining token combination (the reserved
+  `{variable}` token expands over variable names). Cube axes are asset keys,
+  not Items, because the raster loaders select variables by asset key and
+  silently fuse Items that share a footprint and timestamp; time is the
+  exception, being the axis STAC search is built on - see ROADMAP 9.
+- A templated store or table is Hive-style partitioning, so it collapses to one
+  glob asset (`crop=*/part.parquet`) the reader prunes for itself, with the
+  individual files listed after it.
+- `cgiar-cdh:partition` on every templated asset (its position on the cube axes)
+  and on Item `properties` (the axes that Item spans), alongside
+  `cgiar-cdh:domain`, `cgiar-cdh:resource_type` and `sci:doi`. Item properties
+  are what a stac-geoparquet mirror turns into top-level columns, so a facet
+  left only on the Collection cannot be filtered on - see ROADMAP 13.
+- Datacube (using the version provided by PySTAC, currently v2.2.0):
   `dimensions` -> `cube:dimensions` (discrete `values` + temporal `step`),
   `variables` -> `cube:variables` (each with a required `dimensions` list,
   defaulting to `[]` when unauthored).
 - Classification: `classes[]` -> `classification:classes` on the relevant
-  `cube:variables` entry; a `describedby` sidecar asset yields a
-  `rel=describedby` link (also how OGC Records surfaces classes).
-- Raster: variable `data_type` (numpy-style) and asset `nodata` -> Raster
-  Extension `raster:bands` on raster assets (NOT inside `cube:variables`).
+  `raster:bands` entry, the only placement the extension validates (ROADMAP
+  6b); a `describedby` sidecar asset yields a `rel=describedby` link (also how
+  OGC Records surfaces classes).
+- Bands: variable `data_type`/`unit`, asset `nodata`, and classifications ->
+  `raster:bands` on array assets of any format, Zarr included (not inside
+  `cube:variables`). Omitted when a band would carry only `name`/`unit`, since
+  `cube:variables` already states those. `data_type` maps onto the Raster enum,
+  degrading to `other` with a warning when a numpy dtype has no equivalent.
 - File: human sizes like `"500 MB"` are converted to integer bytes (decimal);
-  non-parseable sizes are omitted.
+  non-parseable sizes fail Pydantic validation.
 - Reduced-precision dates expand to full RFC 3339 (inclusive period end).
 - Projection: `spatial.crs` -> `proj:code` on assets.
-- Processing lineage (pinned to `processing` v1.2.0): `source` step ->
-  collection-level `processing:lineage`/`:datetime`/`:software`; `code.url` ->
+- Processing lineage: processing chains live on Collection assets or Item
+  properties, as required by the extension; `code.url` ->
   `rel=processing-expression` links (with `cgiar-cdh:code_version`);
   `derived_from` -> `rel=derived_from`; subsequent steps -> asset-level
   `processing:*`.
