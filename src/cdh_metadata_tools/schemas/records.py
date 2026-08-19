@@ -9,22 +9,23 @@ from __future__ import annotations
 
 from typing import Any
 
+from pystac.utils import datetime_to_str
+
 from cdh_metadata_tools.model import CDHRecord
-from cdh_metadata_tools.schemas.base import (
-    BaseOutputSchema,
-    bbox_to_polygon,
+from cdh_metadata_tools.schemas.base import BaseOutputSchema
+from cdh_metadata_tools.schemas.common import (
+    build_contacts,
     build_themes,
-    first_bbox,
-    to_rfc3339,
+    citation_string,
+    describedby_links,
+    doi,
+    doi_url,
+    keyword_term,
+    predecessor_link,
+    processing_links,
 )
-from cdh_metadata_tools.schemas.stac import (
-    _citation_string,
-    _describedby_links,
-    _doi,
-    _doi_url,
-    _keyword_term,
-    _processing_links,
-)
+from cdh_metadata_tools.schemas.spatial import bbox_to_polygon, first_bbox
+from cdh_metadata_tools.schemas.temporal import coverage, to_rfc3339
 
 CONFORMS_TO = [
     "http://www.opengis.net/spec/ogcapi-records-1/1.0/req/record-core",
@@ -60,29 +61,30 @@ class OGCRecordsOutputSchema(BaseOutputSchema):
         if record.updated:
             props["updated"] = record.updated
         if record.keywords:
-            props["keywords"] = [_keyword_term(k) for k in record.keywords]
+            props["keywords"] = [keyword_term(k) for k in record.keywords]
 
         # temporal -> `time` (instant or interval)
         time = _time(record)
         if time is not None:
             props["time"] = time
 
-        contacts = _contacts(record)
+        contacts = build_contacts(record.contact)
         if contacts:
             props["contacts"] = contacts
 
         if record.citation:
-            props["cgiar-cdh:citation"] = _citation_string(record)
+            props["cgiar-cdh:citation"] = citation_string(record)
         if record.cdh and record.cdh.domain:
             props["cgiar-cdh:domain"] = record.cdh.domain
-        if record.access:
-            # EU accessRights NAL (GeoDCAT); omit == public
-            if record.access != "public":
-                props["dct:accessRights"] = record.access
+        # EU accessRights NAL (GeoDCAT); omit == public
+        if record.access and record.access != "public":
+            props["dct:accessRights"] = record.access
         if record.access_note:
             props["cgiar-cdh:access_note"] = record.access_note
         if record.note:
             props["cgiar-cdh:note"] = record.note
+        if record.previous_version:
+            props["cgiar-cdh:previous_version"] = record.previous_version
         if record.version:
             props["version"] = record.version
 
@@ -128,48 +130,29 @@ class OGCRecordsOutputSchema(BaseOutputSchema):
                 if d.name:
                     link["title"] = d.name
                 links.append(link)
-        doi = _doi(record)
-        if doi:
-            links.append({"rel": "cite-as", "href": _doi_url(doi)})
-        if record.previous_version:
-            links.append(
-                {"rel": "predecessor-version", "href": record.previous_version}
-            )
-        for link in record.additional_links:
-            if link.url:
-                links.append({"rel": link.rel or "related", "href": link.url})
-        links.extend(_describedby_links(record))
-        links.extend(_processing_links(record))
+        if cite := doi(record):
+            links.append({"rel": "cite-as", "href": doi_url(cite)})
+        if predecessor := predecessor_link(record):
+            links.append(predecessor)
+        for extra in record.additional_links:
+            if extra.url:
+                links.append({"rel": extra.rel or "related", "href": extra.url})
+        links.extend(describedby_links(record))
+        links.extend(processing_links(record))
         return links
 
 
-def _time(record: CDHRecord) -> Any:
-    t = record.temporal
-    if not t:
+def _time(record: CDHRecord) -> dict[str, Any] | None:
+    """OGC ``time``: a single authored date is an instant, a span an interval."""
+    if record.temporal and record.temporal.date:
+        return {"timestamp": to_rfc3339(record.temporal.date)}
+    start, end = coverage(record)
+    if not (start or end):
         return None
-    if t.date:
-        return {"timestamp": to_rfc3339(t.date)}
-    if t.start_date or t.end_date:
-        # OGC uses ".." for an open interval end
-        end = to_rfc3339(t.end_date, end=True) or ".."
-        return {"interval": [to_rfc3339(t.start_date), end]}
-    return None
-
-
-def _contacts(record: CDHRecord) -> list[dict[str, Any]]:
-    contacts = []
-    for c in record.contact:
-        entry: dict[str, Any] = {}
-        if c.name:
-            entry["name"] = c.name
-        if c.organization:
-            entry["organization"] = c.organization
-        if c.email:
-            entry["emails"] = [{"value": c.email}]
-        if c.url:
-            entry["links"] = [{"href": c.url}]
-        if c.roles:
-            entry["roles"] = c.roles
-        if entry:
-            contacts.append(entry)
-    return contacts
+    # OGC uses ".." for an open interval end
+    return {
+        "interval": [
+            datetime_to_str(start) if start else "..",
+            datetime_to_str(end) if end else "..",
+        ]
+    }

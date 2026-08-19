@@ -13,7 +13,10 @@ import argparse
 import sys
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from cdh_metadata_tools import __version__
+from cdh_metadata_tools.errors import RecordError
 from cdh_metadata_tools.io import read_mcf
 from cdh_metadata_tools.model import CDHRecord
 from cdh_metadata_tools.schemas import SCHEMAS, get_schema
@@ -51,16 +54,32 @@ def build_parser() -> argparse.ArgumentParser:
         help="output schema",
     )
     p_gen.add_argument(
+        "--no-validate",
+        action="store_true",
+        help="skip STAC schema validation (which needs network to fetch extensions)",
+    )
+    p_gen.add_argument(
         "--output",
         type=Path,
         default=None,
-        help="write to file instead of stdout",
+        help=(
+            "write to a .json file, or to a directory for the full catalog "
+            "(collection + items); omit for stdout"
+        ),
     )
     return parser
 
 
 def run(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    try:
+        return _dispatch(args)
+    except (RecordError, ValidationError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+
+def _dispatch(args: argparse.Namespace) -> int:
 
     if args.command == "schemas":
         for name in sorted(SCHEMAS):
@@ -88,12 +107,12 @@ def run(argv: list[str] | None = None) -> int:
 
     if args.command == "generate":
         record = CDHRecord.from_mcf(read_mcf(args.record))
-        out = get_schema(args.schema).write(record)
+        schema = get_schema(args.schema)
         if args.output:
-            args.output.write_text(out + "\n", encoding="utf-8")
+            schema.save(record, args.output, validate=not args.no_validate)
             print(f"wrote {args.output}", file=sys.stderr)
         else:
-            print(out)
+            print(schema.write(record))
         return 0
 
     return 2

@@ -11,19 +11,39 @@ from __future__ import annotations
 
 from typing import Any
 
+import pystac
+
+from cdh_metadata_tools.errors import RecordError
 from cdh_metadata_tools.model import CDHRecord
 from cdh_metadata_tools.schemas import SCHEMAS
-from cdh_metadata_tools.schemas.stac import STACOutputSchema
+from cdh_metadata_tools.schemas.stac import (
+    build_collection,
+    build_item,
+    is_raster,
+    template_tokens,
+)
+
+
+def _stac_object(record: CDHRecord) -> pystac.Collection | pystac.Item | None:
+    """What this record encodes to, or None when it cannot encode at all.
+
+    Describing an incomplete record is the point of this command, so a refusal
+    is reported as an empty output rather than raised.
+    """
+    try:
+        return build_collection(record) if record.is_geospatial else build_item(record)
+    except RecordError:
+        return None
 
 
 def build_report(record: CDHRecord) -> dict[str, Any]:
-    stac = STACOutputSchema()
-    # readable extension short-names from the URIs the STAC encoder would declare
+    stac = _stac_object(record)
+    # readable extension short-names from the URIs the STAC encoder declares
     ext_names = [
         uri.split("stac-extensions.github.io/")[-1].split("/")[0]
         if "stac-extensions.github.io" in uri
         else uri
-        for uri in stac._extensions(record)
+        for uri in (stac.stac_extensions if stac else [])
     ]
 
     return {
@@ -51,8 +71,11 @@ def build_report(record: CDHRecord) -> dict[str, Any]:
             "schemas": sorted(SCHEMAS),
             "primary": "stac" if record.is_geospatial else "ogc-records",
             "stac_extensions": ext_names,
-            "stac_assets": len(stac._assets(record)),
-            "stac_items": len(stac.encode_items(record)),
+            "stac_assets": len(stac.assets) if stac else 0,
+            # a non-spatial record is itself the one Item
+            "stac_items": len(list(stac.get_items()))
+            if isinstance(stac, pystac.Collection)
+            else int(stac is not None),
         },
         "warnings": _warnings(record),
     }
@@ -88,6 +111,48 @@ def _warnings(record: CDHRecord) -> list[str]:
         warns.append("no data[].locations (at least one access URL is required)")
     if record.is_geospatial and not (record.spatial and record.spatial.crs):
         warns.append("geospatial record without spatial.crs (projection code missing)")
+    warns.extend(_routing_warnings(record))
+    return warns
+
+
+def _routing_warnings(record: CDHRecord) -> list[str]:
+    """Where a record is legal but will land somewhere its author did not mean.
+
+    Output placement is decided by media type, so an unstated one is silent.
+    The rest are shapes the encoder cannot verify - it never opens a file, so
+    only a human can say whether two templated rasters share a grid.
+    """
+    warns = []
+    for i, d in enumerate(record.data):
+        if d.locations and not d.media_type:
+            warns.append(
+                f"data[{i}] {d.name or ''!r} has no media_type, so it becomes a "
+                "Collection asset - which STAC search and a stac-geoparquet "
+                "mirror never read. Set it to route a raster to an Item."
+            )
+
+    templated = [
+        d for d in record.data if d.locations and is_raster(d) and d.href_template
+    ]
+    if len(templated) > 1:
+        names = ", ".join(repr(d.name) for d in templated)
+        warns.append(
+            f"{len(templated)} templated raster entries ({names}) share one Item. "
+            "If they are variables of one grid, declare them in variables[] and "
+            "template on {variable} instead: the axis then reaches "
+            "cgiar-cdh:partition and each asset describes only its own band. "
+            "If they are separate datasets, they belong in separate records."
+        )
+        axes = [set(template_tokens(d.href_template or "")) for d in templated]
+        if not set.intersection(*axes):
+            spelled = "; ".join(
+                f"{d.name}: {sorted(a) or '(none)'}"
+                for d, a in zip(templated, axes, strict=True)
+            )
+            warns.append(
+                f"those entries expand over disjoint axes ({spelled}), so they are "
+                "probably two datasets in one record"
+            )
     return warns
 
 
@@ -116,7 +181,7 @@ def format_report(report: dict[str, Any]) -> str:
         f"primary       {out['primary']}",
         f"schemas       {', '.join(out['schemas'])}",
         f"STAC assets   {out['stac_assets']}",
-        f"STAC items    {out['stac_items']}  (from href_template)",
+        f"STAC items    {out['stac_items']}",
         f"STAC exts     {', '.join(out['stac_extensions']) or '(none)'}",
     ]
     if report["warnings"]:

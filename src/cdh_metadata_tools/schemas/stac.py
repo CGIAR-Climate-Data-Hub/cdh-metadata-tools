@@ -1,55 +1,82 @@
 """STAC output schema.
 
 Per ``spec/mapping-stac.md`` §4.5, a CDH record serializes to a STAC
-**Collection** (not a bare Item). Items are generated only for ``data[]``
-entries carrying an ``href_template`` (§5.2): one Item per token combination.
-A ``data[]`` entry without a template is just a Collection-level asset.
+**Collection** (not a bare Item). Placement inside it is routed on media type:
+a raster is a scene you find by space and time, so it becomes an Item, while a
+store or table is opened whole and stays a Collection asset. ``href_template``
+(§5.2) expands a raster over its cube axes as asset keys - splitting into Items
+only on a temporal axis - and expands a store into a glob plus its files.
 
-Implemented: core Collection fields, extent, providers, themes, datacube
-(``cube:dimensions``/``cube:variables`` with temporal ``step``), climate,
-summaries (scenarios/models), assets + alternate locations, Raster Extension
-``raster:bands`` (carrying variable ``data_type`` and ``nodata``) on raster
-assets, and href_template Item expansion.
+Built on the pystac object model, so declaring an extension and setting its
+fields are the same action and cannot drift apart.
 
 TODO(crosswalk): spatial.resolution -> cube step on the spatial grid; Table
-extension for tabular data; Classification; Projection; processing lineage.
+extension for tabular data; joins[].
 """
 
 from __future__ import annotations
 
 import itertools
 import re
-from typing import Any
+import string
+import unicodedata
+import warnings
+from datetime import datetime
+from pathlib import Path
+from typing import Any, NamedTuple
 
-from cdh_metadata_tools.model import CDHRecord
-from cdh_metadata_tools.schemas.base import (
-    BaseOutputSchema,
-    bbox_to_polygon,
+import pystac
+from pystac.extensions.classification import Classification, ClassificationExtension
+from pystac.extensions.datacube import Dimension, Variable
+from pystac.extensions.raster import DataType, NoDataStrings, RasterBand
+from pystac.utils import datetime_to_str
+
+from cdh_metadata_tools.errors import RecordError
+from cdh_metadata_tools.extensions import (
+    AlternateAssetsExtension,
+    ContactsExtension,
+    ProcessingExtension,
+    ThemesExtension,
+)
+from cdh_metadata_tools.model import Asset as CDHAsset
+from cdh_metadata_tools.model import CDHRecord, DataAsset
+from cdh_metadata_tools.schemas.base import BaseOutputSchema
+from cdh_metadata_tools.schemas.common import (
+    build_contacts,
     build_themes,
-    first_bbox,
+    citation_string,
+    compact,
+    describedby_links,
+    doi,
+    doi_url,
+    keyword_term,
+    predecessor_link,
+    processing_chain,
+    processing_links,
+)
+from cdh_metadata_tools.schemas.spatial import bbox_to_polygon, bbox_union, first_bbox
+from cdh_metadata_tools.schemas.temporal import (
+    coverage,
+    to_datetime,
     to_rfc3339,
 )
 
-STAC_VERSION = "1.0.0"
+_PROVIDER_ROLES = {r.value for r in pystac.ProviderRole}
 
-EXT = {
-    "scientific": "https://stac-extensions.github.io/scientific/v1.0.0/schema.json",
-    "datacube": "https://stac-extensions.github.io/datacube/v2.3.0/schema.json",
-    "classification": "https://stac-extensions.github.io/classification/v1.1.0/schema.json",
-    "themes": "https://stac-extensions.github.io/themes/v1.0.0/schema.json",
-    "version": "https://stac-extensions.github.io/version/v1.2.0/schema.json",
-    "raster": "https://stac-extensions.github.io/raster/v1.1.0/schema.json",
-    "projection": "https://stac-extensions.github.io/projection/v2.0.0/schema.json",
-    "processing": "https://stac-extensions.github.io/processing/v1.2.0/schema.json",
-    "alternate": "https://stac-extensions.github.io/alternate-assets/v1.2.0/schema.json",
-    "file": "https://stac-extensions.github.io/file/v2.1.0/schema.json",
-}
-
-_TOKEN = re.compile(r"{(\w+)}")
+#: One bounded field for every cube axis. Per-dimension names would grow the
+#: stac-geoparquet schema a column per name anyone ever authored.
+PARTITION = "cgiar-cdh:partition"
 
 
-def _is_raster(media_type: str | None) -> bool:
-    return bool(media_type) and "tiff" in media_type.lower()
+def is_raster(entry: CDHAsset) -> bool:
+    """Rasters become Items, everything else stays a Collection asset.
+
+    A scene is something you find by space and time; a Zarr store or a Parquet
+    table is opened whole, and only Items are searchable (STACIT, odc-stac,
+    stackstac and a stac-geoparquet mirror all read Items, never Collection
+    assets).
+    """
+    return (entry.media_type or "").startswith("image/")
 
 
 class STACOutputSchema(BaseOutputSchema):
@@ -58,559 +85,848 @@ class STACOutputSchema(BaseOutputSchema):
     outputformat = "json"
 
     def encode(self, record: CDHRecord) -> dict[str, Any]:
-        collection: dict[str, Any] = {
-            "type": "Collection",
-            "stac_version": STAC_VERSION,
-            "stac_extensions": self._extensions(record),
-            "id": record.id,
-            "title": record.title,
-            "description": record.description,
-            "license": record.license,
-            "extent": self._extent(record),
-            "links": self._links(record),
-            "assets": self._assets(record),
-        }
-        if record.keywords:
-            collection["keywords"] = [_keyword_term(k) for k in record.keywords]
+        """The Collection alone, without its Items - or the Item, for a record
+        with no spatial extent (see :func:`build_item`).
 
-        providers = _providers(record)
-        if providers:
-            collection["providers"] = providers
-
-        summaries = self._summaries(record)
-        if summaries:
-            collection["summaries"] = summaries
-
-        collection.update(self._collection_fields(record))
-        return collection
+        Templated assets live on the Items, so this is only the whole record
+        when there are none - :meth:`write` is what enforces that.
+        """
+        if not record.is_geospatial:
+            return build_item(record).to_dict(include_self_link=False)
+        collection = build_collection(record)
+        collection.remove_links("item")
+        return collection.to_dict(include_self_link=False)
 
     def encode_items(self, record: CDHRecord) -> list[dict[str, Any]]:
-        """Items produced from ``data[]`` entries with an ``href_template``."""
-        items: list[dict[str, Any]] = []
-        bbox = first_bbox(record)
-        geometry = bbox_to_polygon(bbox) if bbox else None
-        datetime_props = _temporal(record)
-        for entry in record.data:
-            if not entry.href_template or not entry.locations:
-                continue
-            tokens = _TOKEN.findall(entry.href_template)
-            axes = [self._token_values(record, t) for t in tokens]
-            base = entry.locations[0].url or ""
-            for combo in itertools.product(*axes):
-                mapping = dict(zip(tokens, combo, strict=False))
-                href = base + entry.href_template.format(**mapping)
-                slug = "-".join(str(v) for v in combo)
-                props: dict[str, Any] = {**datetime_props}
-                for tok, val in mapping.items():
-                    # token values pin the Item's position on the cube axes
-                    props[tok if tok != "variable" else "cgiar-cdh:variable"] = val
-                asset: dict[str, Any] = {"href": href, "roles": ["data"]}
-                if entry.media_type:
-                    asset["type"] = entry.media_type
-                bands = _raster_bands(record, entry)
-                if bands and _is_raster(entry.media_type):
-                    asset["raster:bands"] = bands
-                proj = _projection(record)
-                if proj:
-                    asset.update(proj)
-                items.append(
-                    {
-                        "type": "Feature",
-                        "stac_version": STAC_VERSION,
-                        "stac_extensions": self._extensions(record),
-                        "id": f"{record.id}-{slug}",
-                        "collection": record.id,
-                        "geometry": geometry,
-                        "bbox": bbox,
-                        "properties": props,
-                        "assets": {entry.name or "data": asset},
-                        "links": [],
-                    }
-                )
-        return items
+        """The Collection's Items; a non-spatial record *is* its Item, so
+        :meth:`encode` returns that one and this returns nothing."""
+        if not record.is_geospatial:
+            return []
+        items = _anchored(record).get_items()
+        return [i.to_dict(include_self_link=False) for i in items]
 
-    def _token_values(self, record: CDHRecord, token: str) -> list[Any]:
-        if token == "variable":  # reserved token: expands over variable names
-            return [v.get("name") for v in record.variables if v.get("name")]
-        dim = next((d for d in record.dimensions if d.get("name") == token), None)
-        return dim.get("values", []) if dim else []
+    def write(self, record: CDHRecord) -> str:
+        """The Collection document, refused when Items would be left behind.
 
-    # -- extent / summaries ----------------------------------------------
-    def _extent(self, record: CDHRecord) -> dict[str, Any]:
-        bbox = first_bbox(record) or [-180, -90, 180, 90]
-        interval = _temporal_interval(record)
-        return {
-            "spatial": {"bbox": [bbox]},
-            "temporal": {"interval": [interval]},
-        }
-
-    def _summaries(self, record: CDHRecord) -> dict[str, Any]:
-        summaries: dict[str, Any] = {}
-        c = record.climate or {}
-        if c.get("scenarios"):
-            summaries["cgiar-cdh:scenarios"] = c["scenarios"]
-        if c.get("models"):
-            summaries["cgiar-cdh:models"] = c["models"]
-        return summaries
-
-    # -- collection-level extension fields -------------------------------
-    def _collection_fields(self, record: CDHRecord) -> dict[str, Any]:
-        out: dict[str, Any] = {}
-
-        if record.citation:
-            out["sci:citation"] = _citation_string(record)
-        doi = _doi(record)
-        if doi:
-            out["sci:doi"] = doi
-
-        if record.resource_type:
-            out["cgiar-cdh:resource_type"] = record.resource_type
-        if record.cdh and record.cdh.domain:
-            out["cgiar-cdh:domain"] = record.cdh.domain
-        if record.cdh and record.cdh.not_recommended_for:
-            out["cgiar-cdh:not_recommended_for"] = record.cdh.not_recommended_for
-        if record.access and record.access != "public":
-            out["cgiar-cdh:access"] = record.access
-        if record.access_note:
-            out["cgiar-cdh:access_note"] = record.access_note
-        if record.note:
-            out["cgiar-cdh:note"] = record.note
-        if record.version:
-            out["version"] = record.version
-
-        # climate collection-level fields
-        c = record.climate or {}
-        for key in ("mip_era", "baseline", "bias_adjustment", "downscaling"):
-            val = c.get(key)
-            if val and (not isinstance(val, dict) or any(val.values())):
-                out[f"cgiar-cdh:{key}"] = val
-
-        # full spatial resolution list (grid step derivation is a TODO)
-        if record.spatial and record.spatial.resolution:
-            out["cgiar-cdh:spatial_resolution"] = record.spatial.resolution
-
-        # processing lineage (source step -> Collection-level fields)
-        out.update(_processing_collection(record))
-
-        themes = build_themes(record)
-        if themes:
-            out["themes"] = themes
-
-        dims = _cube_dimensions(record)
-        if dims:
-            out["cube:dimensions"] = dims
-        variables = _cube_variables(record)
-        if variables:
-            out["cube:variables"] = variables
-
-        return out
-
-    def _extensions(self, record: CDHRecord) -> list[str]:
-        exts: list[str] = []
-        if record.citation or _doi(record):
-            exts.append(EXT["scientific"])
-        if record.version:
-            exts.append(EXT["version"])
-        if record.dimensions or record.variables:
-            exts.append(EXT["datacube"])
-        if record.classes:
-            exts.append(EXT["classification"])
-        if record.spatial and record.spatial.crs:
-            exts.append(EXT["projection"])
-        if record.processing:
-            exts.append(EXT["processing"])
-        if build_themes(record):
-            exts.append(EXT["themes"])
-        if any(_is_raster(d.media_type) for d in record.data) and record.variables:
-            exts.append(EXT["raster"])
-        if any(len(d.locations) > 1 for d in record.data):
-            exts.append(EXT["alternate"])
-        if any(d.file_size for d in record.data):
-            exts.append(EXT["file"])
-        return exts
-
-    # -- assets & links --------------------------------------------------
-    def _assets(self, record: CDHRecord) -> dict[str, Any]:
-        assets: dict[str, Any] = {}
-        for i, d in enumerate(record.data):
-            if d.href_template:
-                continue  # templated entries become Items, not Collection assets
-            if not d.locations:
-                continue
-            assets[d.name or f"data-{i}"] = self._asset(record, d)
-        for a in record.additional_assets:
-            locations = a.get("locations") or []
-            if not locations:
-                continue
-            key = a.get("name") or f"asset-{len(assets)}"
-            asset: dict[str, Any] = {"href": locations[0].get("url")}
-            if a.get("description"):
-                asset["description"] = a["description"]
-            if a.get("media_type"):
-                asset["type"] = a["media_type"]
-            if a.get("roles"):
-                asset["roles"] = a["roles"]
-            size = _file_size_bytes(a.get("file_size"))
-            if size is not None:
-                asset["file:size"] = size
-            assets[key] = asset
-        return assets
-
-    def _asset(self, record: CDHRecord, d: Any) -> dict[str, Any]:
-        asset: dict[str, Any] = {"href": d.locations[0].url, "roles": ["data"]}
-        if d.locations[0].title:
-            asset["title"] = d.locations[0].title
-        if d.description:
-            asset["description"] = d.description
-        if d.media_type:
-            asset["type"] = d.media_type
-        size = _file_size_bytes(d.file_size)
-        if size is not None:
-            asset["file:size"] = size
-        # extra locations -> Alternate Assets
-        if len(d.locations) > 1:
-            alternate: dict[str, Any] = {}
-            for j, loc in enumerate(d.locations[1:], start=1):
-                akey = (loc.title or f"alt-{j}").lower()
-                alternate[akey] = {"href": loc.url}
-                if loc.title:
-                    alternate[akey]["title"] = loc.title
-            asset["alternate"] = alternate
-        bands = _raster_bands(record, d)
-        if bands and _is_raster(d.media_type):
-            asset["raster:bands"] = bands
-        proj = _projection(record)
-        if proj:
-            asset.update(proj)
-        # asset-level processing from non-source steps this asset references
-        asset.update(_asset_processing(record, d))
-        return asset
-
-    def _links(self, record: CDHRecord) -> list[dict[str, Any]]:
-        links: list[dict[str, Any]] = []
-        doi = _doi(record)
-        if doi:
-            links.append({"rel": "cite-as", "href": _doi_url(doi)})
-        if record.previous_version:
-            links.append(
-                {"rel": "predecessor-version", "href": record.previous_version}
+        Redirected stdout is a file like any other, so the rule has to be the
+        same as for a ``.json`` destination.
+        """
+        if record.is_geospatial and _item_data(record):
+            raise RecordError(
+                f"record {record.id!r} has raster data, which becomes Items that a "
+                "single document cannot carry; write to a directory instead"
             )
-        for link in record.additional_links:
-            if link.url:
-                entry = {"rel": link.rel or "related", "href": link.url}
-                if link.name:
-                    entry["title"] = link.name
-                links.append(entry)
-        links.extend(_describedby_links(record))
-        links.extend(_processing_links(record))
-        return links
+        return super().write(record)
+
+    def save(self, record: CDHRecord, dest: Path, *, validate: bool = True) -> None:
+        """Write the Collection and its Items as a self-contained tree.
+
+        Validation fetches every declared extension schema, so ``validate``
+        must be off to generate offline.
+        """
+        if not record.is_geospatial:
+            # one unparented document; the base class knows where to put it
+            if validate:
+                build_item(record).validate()
+            super().save(record, dest, validate=validate)
+            return
+        if dest.suffix == ".json":
+            # write() refuses if the Items would be dropped
+            text = self.write(record)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(text + "\n", encoding="utf-8")
+            return
+        collection = build_collection(record)
+        # hrefs first: validation rejects the null links of an unanchored graph
+        collection.normalize_hrefs(str(dest))
+        if validate:
+            collection.validate_all()
+        collection.save(catalog_type=pystac.CatalogType.SELF_CONTAINED)
 
 
-# --- shared helpers (also reused by the OGC Records encoder) -------------
-def _keyword_term(kw: Any) -> str:
-    if isinstance(kw, dict):
-        return kw.get("term", "")
-    return str(kw)
+def build_item(record: CDHRecord) -> pystac.Item:
+    """A record with no spatial extent, as one unlocated Item.
+
+    A Collection cannot say "nowhere" - the spec requires real numbers in its
+    extent - but an Item may carry a null geometry (RFC 7946 §3.2), so that is
+    what a non-spatial record becomes. With no Collection there is nowhere else
+    to put anything, so every entry rides on this Item.
+
+    It comes out unparented: whichever catalogue adopts it sets the parent and
+    collection links.
+    """
+    instant, start, end = _item_time(record)
+    item = pystac.Item(
+        id=record.id,
+        geometry=None,
+        bbox=None,
+        datetime=instant,
+        start_datetime=start,
+        end_datetime=end,
+        properties=compact(
+            {
+                "title": record.title,
+                "description": record.description,
+                "license": _license(record),
+                "keywords": [keyword_term(k) for k in record.keywords],
+                "providers": [p.to_dict() for p in _providers(record)],
+                **_collection_fields(record),
+                # an Item has no summaries, so these stay plain fields - which
+                # is what puts them in a stac-geoparquet column anyway
+                **_summaries(record),
+            }
+        ),
+    )
+    if themes := build_themes(record):
+        ThemesExtension.ext(item, add_if_missing=True).apply(themes)
+    contacts = build_contacts([c for c in record.contact if _needs_contact(c)])
+    if contacts:
+        ContactsExtension.ext(item, add_if_missing=True).apply(contacts)
+
+    _apply_processing(item, processing_chain(record, *record.data))
+    for built in _collection_assets(record):
+        item.add_asset(built.key, built.asset)
+        _apply_asset_extensions(
+            record, item, built.asset, built.entry, suffix=built.suffix
+        )
+    for link in _links(record):
+        item.add_link(link)
+
+    _add_datacube(record, item)
+    _add_scientific(record, item)
+    if record.version:
+        item.ext.add("version")
+        item.ext.version.apply(version=record.version)
+    return item
 
 
-def _temporal(record: CDHRecord) -> dict[str, Any]:
-    t = record.temporal
-    if not t:
-        return {"datetime": None}
-    if t.date:
-        return {"datetime": to_rfc3339(t.date)}
-    if t.start_date or t.end_date:
-        return {
-            "datetime": None,
-            "start_datetime": to_rfc3339(t.start_date),
-            "end_datetime": to_rfc3339(t.end_date, end=True),
-        }
-    return {"datetime": None}
+def _anchored(record: CDHRecord) -> pystac.Collection:
+    """Hrefs assigned so ``to_dict`` emits links; unanchored they serialize null.
+
+    Self-contained links are relative, so the root never reaches the output.
+    """
+    collection = build_collection(record)
+    collection.normalize_hrefs(".")
+    return collection
 
 
-def _temporal_interval(record: CDHRecord) -> list[Any]:
-    t = record.temporal
-    if not t:
-        return [None, None]
-    if t.date:
-        return [to_rfc3339(t.date), to_rfc3339(t.date, end=True)]
-    return [to_rfc3339(t.start_date), to_rfc3339(t.end_date, end=True)]
+def build_collection(record: CDHRecord) -> pystac.Collection:
+    """CDH record -> a Collection with its generated Items attached.
+
+    Unanchored on purpose: hrefs set here resolve against the process
+    directory, so a caller's ``save()`` would write there. Use
+    ``normalize_and_save(dest)``.
+    """
+    collection = pystac.Collection(
+        id=record.id,
+        title=record.title or None,
+        description=record.description,
+        license=_license(record),
+        extent=_extent(record),
+        keywords=[keyword_term(k) for k in record.keywords] or None,
+        providers=_providers(record) or None,
+        catalog_type=pystac.CatalogType.SELF_CONTAINED,
+    )
+    collection.extra_fields.update(_collection_fields(record))
+    if themes := build_themes(record):
+        ThemesExtension.ext(collection, add_if_missing=True).apply(themes)
+
+    contacts = build_contacts([c for c in record.contact if _needs_contact(c)])
+    if contacts:
+        ContactsExtension.ext(collection, add_if_missing=True).apply(contacts)
+
+    summaries = _summaries(record)
+    if summaries:
+        collection.summaries = pystac.Summaries(summaries)
+
+    for built in _collection_assets(record):
+        collection.add_asset(built.key, built.asset)
+        # on a Collection the extension places processing on the asset
+        if isinstance(built.entry, DataAsset):
+            _apply_processing(built.asset, processing_chain(record, built.entry))
+        _apply_asset_extensions(
+            record, collection, built.asset, built.entry, suffix=built.suffix
+        )
+
+    for link in _links(record):
+        collection.add_link(link)
+
+    _add_datacube(record, collection)
+    _add_scientific(record, collection)
+    if record.version:
+        collection.ext.add("version")
+        collection.ext.version.apply(version=record.version)
+
+    for item in _items(record):
+        collection.add_item(item)
+
+    return collection
 
 
-def _providers(record: CDHRecord) -> list[dict[str, Any]]:
-    providers = []
+def _license(record: CDHRecord) -> str:
+    """The value for ``license``, warning when STAC will not read it as one.
+
+    ``other`` is the spec's escape hatch and only says anything alongside a
+    ``rel="license"`` link; ``proprietary`` was dropped in STAC 1.1.
+    """
+    value = record.license or "other"
+    if value == "proprietary":
+        warnings.warn(
+            "license 'proprietary' was removed in STAC 1.1; using 'other'",
+            stacklevel=2,
+        )
+        value = "other"
+    if value == "other" and not any(
+        link.rel == "license" for link in record.additional_links
+    ):
+        warnings.warn(
+            f"record {record.id!r} has no SPDX license; STAC reads 'other' only "
+            "alongside an additional_links entry with rel: license",
+            stacklevel=2,
+        )
+    return value
+
+
+# -- extent / providers / contacts ---------------------------------------
+def _extent(record: CDHRecord) -> pystac.Extent:
+    boxes = list(record.spatial.bbox) if record.spatial else []
+    if not boxes:
+        # STAC has no null form for a spatial extent, and a guess would match
+        # every spatial search
+        raise RecordError(
+            f"record {record.id!r} has no spatial.bbox; a STAC Collection requires "
+            "a spatial extent - use --schema ogc-records for non-spatial records"
+        )
+    if len(boxes) == 1:
+        bbox = boxes
+    else:
+        bbox = [bbox_union(boxes), *boxes]
+    return pystac.Extent(
+        pystac.SpatialExtent(bbox),
+        pystac.TemporalExtent([list(coverage(record))]),
+    )
+
+
+def _providers(record: CDHRecord) -> list[pystac.Provider]:
+    """Contacts whose roles map onto the STAC provider enum, keyed by name.
+
+    Roles outside the enum (point-of-contact, custodian) carry no provider
+    meaning; those contacts reach STAC through the Contacts extension instead.
+    """
+    providers: dict[str, pystac.Provider] = {}
     for c in record.contact:
+        roles = [pystac.ProviderRole(r) for r in c.roles if r in _PROVIDER_ROLES]
         name = c.organization or c.name
-        if not name:
+        if not roles or not name:
             continue
-        p: dict[str, Any] = {"name": name}
-        if c.roles:
-            p["roles"] = c.roles
-        if c.url:
-            p["url"] = c.url
-        providers.append(p)
-    return providers
+        existing = providers.get(name)
+        if existing:
+            existing.roles = sorted({*(existing.roles or []), *roles})
+        else:
+            providers[name] = pystac.Provider(name=name, roles=roles, url=c.url)
+    return list(providers.values())
 
 
-def _citation_string(record: CDHRecord) -> str:
-    c = record.citation
-    if not c:
-        return ""
-    parts = []
-    if c.authors:
-        parts.append(", ".join(c.authors))
-    if c.date:
-        parts.append(f"({c.date})")
-    if c.title:
-        parts.append(c.title)
-    if c.publisher:
-        parts.append(c.publisher)
-    return ". ".join(parts)
+def _needs_contact(c: Any) -> bool:
+    """Contacts carry what providers cannot: people, emails, unmapped roles."""
+    return bool(c.email) or any(r not in _PROVIDER_ROLES for r in c.roles)
 
 
-def _doi(record: CDHRecord) -> str | None:
-    if record.doi:
-        return record.doi
-    if record.citation and record.citation.doi:
-        return record.citation.doi
-    return None
+# -- collection-level fields ---------------------------------------------
+def _collection_fields(record: CDHRecord) -> dict[str, Any]:
+    cdh, spatial = record.cdh, record.spatial
+    climate = record.climate or {}
+    return compact(
+        {
+            "cgiar-cdh:resource_type": record.resource_type,
+            "cgiar-cdh:domain": cdh.domain if cdh else None,
+            "cgiar-cdh:not_recommended_for": cdh.not_recommended_for if cdh else None,
+            "cgiar-cdh:access": None if record.access == "public" else record.access,
+            "cgiar-cdh:access_note": record.access_note,
+            "cgiar-cdh:note": record.note,
+            "cgiar-cdh:previous_version": record.previous_version,
+            **{
+                f"cgiar-cdh:{key}": val
+                for key in ("mip_era", "baseline", "bias_adjustment", "downscaling")
+                # an all-empty dict carries no information
+                if (val := climate.get(key))
+                and (not isinstance(val, dict) or any(val.values()))
+            },
+            # full resolution list; deriving cube grid step from it is a TODO
+            "cgiar-cdh:spatial_resolution": spatial.resolution if spatial else None,
+        }
+    )
 
 
-def _doi_url(doi: str) -> str:
-    return doi if doi.startswith("http") else f"https://doi.org/{doi}"
+def _summaries(record: CDHRecord) -> dict[str, Any]:
+    climate = record.climate or {}
+    return compact(
+        {
+            "cgiar-cdh:scenarios": climate.get("scenarios"),
+            "cgiar-cdh:models": climate.get("models"),
+        }
+    )
 
 
-def _describedby_links(record: CDHRecord) -> list[dict[str, Any]]:
-    """Emit ``rel=describedby`` links for sidecar assets.
+def _add_scientific(record: CDHRecord, owner: pystac.Collection | pystac.Item) -> None:
+    sci_doi, citation = doi(record), citation_string(record)
+    if not (sci_doi or citation):
+        return
+    owner.ext.add("sci")
+    owner.ext.sci.apply(doi=sci_doi, citation=citation or None)
 
-    Long class lists (and other describing sidecars) are carried as
-    ``additional_assets`` with ``describedby`` in their roles; each yields a
-    ``rel=describedby`` link so the description is followable. This is also how
-    the OGC Records encoding surfaces ``classes[]`` (crosswalk).
+
+def _add_datacube(record: CDHRecord, owner: pystac.Collection | pystac.Item) -> None:
+    dimensions = _cube_dimensions(record)
+    variables = _cube_variables(record)
+    if not (dimensions or variables):
+        return
+    owner.ext.add("cube")
+    owner.ext.cube.apply(dimensions, variables or None)
+
+
+# -- assets ---------------------------------------------------------------
+def _require_unique(keyed: list[tuple[str, str]], what: str) -> None:
+    """Reject duplicate keys, naming both sources.
+
+    Keys are lowercased or slugged, so values the model sees as distinct can
+    still collide here, and a collision silently drops a file.
     """
+    seen: dict[str, str] = {}
+    for key, source in keyed:
+        if key in seen:
+            raise RecordError(
+                f"duplicate {what} {key!r}: produced by both {seen[key]} and "
+                f"{source}; each must be unique"
+            )
+        seen[key] = source
+
+
+def _collection_assets(record: CDHRecord) -> list[_KeyedAsset]:
+    """``data[]`` entries that are not Items, plus ``additional_assets[]``.
+
+    Rasters become Items when the record has an extent to give them
+    (:func:`is_raster`); a non-spatial record has no Collection at all, so
+    everything rides on its single Item instead.
+    """
+    assets: list[_KeyedAsset] = []
+    keyed: list[tuple[str, str]] = []
+    for i, d in enumerate(record.data):
+        if not d.locations or (is_raster(d) and record.is_geospatial):
+            continue
+        for built in _store_assets(record, d, i):
+            assets.append(built)
+            keyed.append((built.key, f"data[{i}]"))
+
+    for i, a in enumerate(record.additional_assets):
+        if not a.locations:
+            continue
+        key = a.name or f"asset-{len(assets)}"
+        assets.append(_KeyedAsset(key, _asset(a), a, {}, ""))
+        keyed.append((key, f"additional_assets[{i}]"))
+
+    _require_unique(keyed, "asset name")
+    return assets
+
+
+def _store_assets(record: CDHRecord, entry: DataAsset, i: int) -> list[_KeyedAsset]:
+    """One store or table as Collection assets.
+
+    A template here is Hive-style partitioning, so the canonical asset is the
+    glob a reader prunes for itself - enumerating the files would restate what
+    the layout already encodes. The files are listed after it anyway, for a
+    client that just wants to open one.
+    """
+    name = entry.name or f"data-{i}"
+    if not entry.href_template:
+        return [_KeyedAsset(name, _asset(entry), entry, {}, "")]
+
+    template = entry.href_template
+    glob_suffix = re.sub(r"\{[^}]+\}", "*", template)
+    glob = _asset(entry, glob_suffix)
+    glob.title = f"{glob.title or name} (all partitions)"
+    out = [_KeyedAsset(name, glob, entry, {}, glob_suffix)]
+    for mapping in _expand(record, template):
+        suffix = template.format(**mapping)
+        asset = _asset(entry, suffix)
+        asset.extra_fields[PARTITION] = mapping
+        values = "_".join(_asset_key(str(v)) for v in mapping.values())
+        out.append(_KeyedAsset(f"{name}_{values}", asset, entry, mapping, suffix))
+    return out
+
+
+def _asset(entry: CDHAsset, suffix: str = "") -> pystac.Asset:
+    """Build an asset, optionally expanding every location with a suffix.
+
+    A suffix means the entry described a template, so its ``file_size`` is the
+    whole set rather than this file - publishing it here would put the same
+    wrong number on every expansion.
+    """
+    location = entry.locations[0]
+    return pystac.Asset(
+        href=location.url + suffix,
+        title=location.title,
+        description=entry.description,
+        media_type=entry.media_type,
+        roles=entry.roles or None,
+        extra_fields=compact({"file:size": None if suffix else entry.file_size}),
+    )
+
+
+def _alternate(entry: CDHAsset, suffix: str = "") -> dict[str, dict[str, Any]]:
+    """Locations beyond the first -> Alternate Assets."""
+    if len(entry.locations) < 2:
+        return {}
+    keyed = [
+        ((loc.title or f"alt-{i}").lower(), loc.url)
+        for i, loc in enumerate(entry.locations[1:], start=1)
+    ]
+    _require_unique(keyed, f"alternate location key on asset {entry.name!r}")
+    return {
+        key: compact({"href": loc.url + suffix, "title": loc.title})
+        for (key, _), loc in zip(keyed, entry.locations[1:], strict=True)
+    }
+
+
+def _apply_asset_extensions(
+    record: CDHRecord,
+    owner: pystac.Collection | pystac.Item,
+    asset: pystac.Asset,
+    entry: CDHAsset,
+    *,
+    suffix: str = "",
+    selected_variable: Any | None = None,
+) -> None:
+    """Extension fields on an owned asset; pystac adds the URIs to the owner."""
+    if alternate := _alternate(entry, suffix):
+        AlternateAssetsExtension.ext(asset, add_if_missing=True).apply(alternate)
+
+    size = asset.extra_fields.pop("file:size", None)
+    if size is not None:
+        asset.ext.add("file")
+        asset.ext.file.apply(size=size)
+
+    if record.spatial and record.spatial.crs:
+        asset.ext.add("proj")
+        asset.ext.proj.apply(code=str(record.spatial.crs).strip())
+
+    data_entry = entry if isinstance(entry, DataAsset) else None
+    bands = _bands(record, data_entry, selected_variable=selected_variable)
+    if bands:
+        asset.ext.add("raster")
+        asset.ext.raster.apply(bands=bands)
+        if any("classification:classes" in b.properties for b in bands):
+            owner.ext.add("classification")
+
+
+# numpy spellings the Raster extension gives a different name
+_DTYPE_ALIASES = {"complex64": "cfloat32", "complex128": "cfloat64"}
+
+
+def _data_type(value: Any) -> DataType | None:
+    """CDH numpy-style dtype -> Raster ``data_type``.
+
+    The Raster enum is numeric-only, so other dtypes degrade to ``other``.
+    """
+    if not value:
+        return None
+    name = str(value).strip().lower()
+    try:
+        return DataType(_DTYPE_ALIASES.get(name, name))
+    except ValueError:
+        warnings.warn(
+            f"data_type {value!r} is not a Raster extension type; using 'other'",
+            stacklevel=2,
+        )
+        return DataType.OTHER
+
+
+def _bands(
+    record: CDHRecord,
+    entry: DataAsset | None,
+    *,
+    selected_variable: Any | None = None,
+) -> list[RasterBand]:
+    """Applicable variables -> ``raster:bands``, for array assets of any format.
+
+    Carries what ``cube:variables`` cannot: ``data_type``, per-asset
+    ``nodata``, and classes (the only placement the Classification extension
+    validates - ROADMAP 6b). A band left with only name/unit is dropped.
+    """
+    if entry is None:
+        return []
+    variables = record.variables
+    if selected_variable is not None:
+        variables = [v for v in variables if v.get("name") == selected_variable]
+
+    classes = _classes_by_variable(record)
+    nodata = (
+        NoDataStrings(entry.nodata) if isinstance(entry.nodata, str) else entry.nodata
+    )
+    bands = []
+    for v in variables:
+        name = v.get("name")
+        band = RasterBand.create(
+            data_type=_data_type(v.get("data_type")),
+            unit=v.get("unit"),
+            nodata=nodata,
+        )
+        if name:
+            band.properties["name"] = name
+            if name in classes:
+                ClassificationExtension.ext(band).apply(classes=classes[name])
+        bands.append(band)
+    # name and unit alone would only restate cube:variables
+    if not any(b.properties.keys() - {"name", "unit"} for b in bands):
+        return []
+    return bands
+
+
+# -- items ----------------------------------------------------------------
+def _items(record: CDHRecord) -> list[pystac.Item]:
+    """One Item per temporal position, carrying that position's files as assets.
+
+    Cube axes become asset keys, not Items: the raster loaders select by asset
+    key and silently fuse Items sharing a footprint and timestamp. Time is the
+    exception, being the axis STAC search is built on, so a template that names
+    a temporal dimension splits there. See ROADMAP 9.
+    """
+    rasters = _item_data(record)
+    if not rasters:
+        return []
+
+    temporal = _temporal_tokens(record)
+    groups: dict[tuple[Any, ...], list[_KeyedAsset]] = {}
+    for item_asset in _item_assets(record):
+        when = tuple(v for t, v in item_asset.mapping.items() if t in temporal)
+        groups.setdefault(when, []).append(item_asset)
+    if any(len(when) > 1 for when in groups):
+        raise RecordError(
+            f"record {record.id!r} templates on more than one temporal dimension; "
+            "an Item takes a single position in time"
+        )
+
+    bbox = first_bbox(record)
+    items = []
+    for when, members in groups.items():
+        instant, start, end = _item_time(record, *when)
+        # "data" keeps the id of an untimed record's single Item unchanged
+        position = "-".join(_asset_key(str(v)) for v in when) or "data"
+        item = pystac.Item(
+            id=f"{record.id}-{position}",
+            geometry=bbox_to_polygon(bbox) if bbox else None,
+            bbox=bbox,
+            datetime=instant,
+            start_datetime=start,
+            end_datetime=end,
+            properties=_item_properties(record, members),
+        )
+        if sci_doi := doi(record):
+            item.ext.add("sci")
+            item.ext.sci.apply(doi=sci_doi)
+        # the extension requires processing fields in an Item's properties
+        _apply_processing(item, processing_chain(record, *rasters))
+        _require_unique([(m.key, str(m.mapping)) for m in members], "asset key")
+        for member in members:
+            item.add_asset(member.key, member.asset)
+            _apply_asset_extensions(
+                record,
+                item,
+                member.asset,
+                member.entry,
+                suffix=member.suffix,
+                selected_variable=member.mapping.get("variable"),
+            )
+        for link in processing_links(record, *rasters):
+            item.add_link(pystac.Link.from_dict(link))
+        items.append(item)
+    return items
+
+
+def _item_properties(record: CDHRecord, members: list[_KeyedAsset]) -> dict[str, Any]:
+    """This Item's axis coverage, plus the record facets worth filtering on.
+
+    Item properties are what a stac-geoparquet mirror turns into top-level
+    columns, so a field left on the Collection cannot be queried. Coverage is
+    listed rather than split into an Item per crop, which would fuse in the
+    raster loaders (ROADMAP 9).
+    """
+    coverage: dict[str, set[str]] = {}
+    for member in members:
+        for axis, value in member.mapping.items():
+            coverage.setdefault(axis, set()).add(str(value))
+    return compact(
+        {
+            PARTITION: {axis: sorted(v) for axis, v in coverage.items()},
+            "cgiar-cdh:domain": record.cdh.domain if record.cdh else None,
+            "cgiar-cdh:resource_type": record.resource_type,
+        }
+    )
+
+
+def _item_data(record: CDHRecord) -> list[DataAsset]:
+    """``data[]`` entries that become Items."""
+    return [d for d in record.data if d.locations and is_raster(d)]
+
+
+def template_tokens(template: str) -> list[str]:
+    """The ``{name}`` placeholders in a template, in order.
+
+    Formatter, not a regex: it parses what ``.format()`` will.
+    """
+    return [f for _, f, _, _ in string.Formatter().parse(template) if f]
+
+
+def _expand(record: CDHRecord, template: str) -> list[dict[str, Any]]:
+    """Every token combination a template expands to."""
+    tokens = template_tokens(template)
+    axes = [_token_values(record, t) for t in tokens]
+    return [dict(zip(tokens, combo, strict=True)) for combo in itertools.product(*axes)]
+
+
+def _temporal_tokens(record: CDHRecord) -> set[str]:
+    """Dimension names that split into Items rather than into asset keys."""
+    return {
+        d["name"]
+        for d in record.dimensions
+        if d.get("type") == "temporal" and d.get("name")
+    }
+
+
+class _KeyedAsset(NamedTuple):
+    """One built asset and what it was built from.
+
+    ``suffix`` has to travel with it: alternate locations are expanded from the
+    same template, so an asset that dropped it would mirror the wrong file.
+    """
+
+    key: str
+    asset: pystac.Asset
+    entry: CDHAsset
+    #: token values, pinning this file's position on every axis
+    mapping: dict[str, Any]
+    suffix: str
+
+
+def _item_time(
+    record: CDHRecord, position: Any = None
+) -> tuple[datetime | None, datetime | None, datetime | None]:
+    """``(datetime, start, end)`` for a generated Item.
+
+    ``position`` is the Item's own value on the temporal axis when the template
+    splits there; otherwise the record's date or interval covers it. ``temporal``
+    is optional in CDH but an Item must carry a time, so a record with raster
+    data and neither cannot be encoded.
+    """
+    date = position or (record.temporal.date if record.temporal else None)
+    if date:
+        start = to_datetime(date, end=False)
+        end = to_datetime(date, end=True)
+        if start == end:
+            return start, None, None
+        # a reduced-precision date spans a period, so carry the range; datetime
+        # stays populated because that is what clients search on
+        return start, start, end
+    start, end = coverage(record)
+    if start and end:
+        return None, start, end
+    raise RecordError(
+        f"record {record.id!r} has raster data but no temporal date or "
+        "interval; a STAC Item requires one"
+    )
+
+
+def _item_assets(record: CDHRecord) -> list[_KeyedAsset]:
+    """Every raster file, keyed within the Item it belongs to."""
+    temporal = _temporal_tokens(record)
+    entries = _item_data(record)
+    # peers share the axis values, so every one of them is named, not just the
+    # ones after the first
+    named = sum(1 for d in entries if d.href_template) > 1
+    out = []
+    for i, entry in enumerate(entries):
+        if not entry.href_template:
+            key = _asset_key(entry.name or f"data-{i}")
+            out.append(_KeyedAsset(key, _asset(entry), entry, {}, ""))
+            continue
+        template = entry.href_template
+        for mapping in _expand(record, template):
+            # temporal values name the Item, so only cube axes key the asset
+            axes = [str(v) for t, v in mapping.items() if t not in temporal]
+            parts = [entry.name or f"data-{i}", *axes] if named or not axes else axes
+            # slugged to work as an xarray variable name
+            key = "_".join(_asset_key(p) for p in parts)
+            suffix = template.format(**mapping)
+            asset = _asset(entry, suffix)
+            asset.extra_fields[PARTITION] = mapping
+            out.append(_KeyedAsset(key, asset, entry, mapping, suffix))
+    return out
+
+
+def _token_values(record: CDHRecord, token: str) -> list[Any]:
+    if token == "variable":  # reserved token: expands over variable names
+        values = [v.get("name") for v in record.variables if v.get("name")]
+    else:
+        dim = next((d for d in record.dimensions if d.get("name") == token), None)
+        values = dim.get("values", []) if dim else []
+    if not values:
+        # an unresolved token expands to nothing, silently emitting no assets
+        raise RecordError(
+            f"href_template token {{{token}}} matches no dimension or variable"
+        )
+    return values
+
+
+# -- processing -----------------------------------------------------------
+def _apply_processing(
+    obj: pystac.Asset | pystac.Item, chain: list[dict[str, Any]]
+) -> None:
+    """One asset's step chain -> Processing Extension fields."""
+    lineage = "\n".join(
+        f"{s['id']}: {s['description']}" for s in chain if s.get("description")
+    )
+    dates = [to_rfc3339(s["date"]) for s in chain if s.get("date")]
+    software = {}
+    for step in chain:
+        code = step.get("code") or {}
+        if code.get("url") and code.get("version"):
+            name = code["url"].rstrip("/").rsplit("/", 1)[-1]
+            software[name] = code["version"]
+    if not (lineage or dates or software):
+        return
+    ProcessingExtension.ext(obj, add_if_missing=True).apply(
+        lineage=lineage or None,
+        datetime=dates[-1] if dates else None,
+        software=software or None,
+    )
+
+
+def _links(record: CDHRecord) -> list[pystac.Link]:
     links: list[dict[str, Any]] = []
-    for a in record.additional_assets:
-        roles = a.get("roles") or []
-        if "describedby" not in roles:
-            continue
-        locations = a.get("locations") or []
-        if not locations or not locations[0].get("url"):
-            continue
-        entry: dict[str, Any] = {"rel": "describedby", "href": locations[0]["url"]}
-        if a.get("media_type"):
-            entry["type"] = a["media_type"]
-        if a.get("name"):
-            entry["title"] = a["name"]
-        links.append(entry)
-    return links
+    if cite := doi(record):
+        links.append({"rel": "cite-as", "href": doi_url(cite)})
+    if predecessor := predecessor_link(record):
+        links.append(predecessor)
+    for link in record.additional_links:
+        if link.url:
+            links.append(
+                {"rel": link.rel or "related", "href": link.url, "title": link.name}
+            )
+    links.extend(describedby_links(record))
+    links.extend(processing_links(record))
+    return [pystac.Link.from_dict(link) for link in links]
 
 
-def _cube_dimensions(record: CDHRecord) -> dict[str, Any]:
-    """CDH ``dimensions[]`` -> Datacube ``cube:dimensions`` (keyed by name).
+# -- datacube -------------------------------------------------------------
+def _cube_dimensions(record: CDHRecord) -> dict[str, Dimension]:
+    """CDH ``dimensions[]`` -> ``cube:dimensions``.
 
-    ``values`` is a discrete list (CDH does not use ``extent``). ``step`` (an
-    ISO 8601 duration) is only valid on ``type: temporal`` dimensions.
+    Temporal values are normalized to strings and give their dimension's
+    extent. ``step`` remains the authored cadence.
     """
-    dims: dict[str, Any] = {}
+    dims = {}
     for d in record.dimensions:
         name = d.get("name")
         if not name:
             continue
-        entry: dict[str, Any] = {}
-        if d.get("type"):
-            entry["type"] = d["type"]
-        if d.get("description"):
-            entry["description"] = d["description"]
-        if d.get("values"):
-            entry["values"] = d["values"]
-        if d.get("reference_system"):
-            entry["reference_system"] = d["reference_system"]
-        if d.get("step"):
-            entry["step"] = d["step"]
-        dims[name] = entry
+        dim_type = d.get("type")
+        values = d.get("values")
+        if dim_type == "temporal" and values:
+            values = [str(value) for value in values]
+        dims[name] = Dimension.from_dict(
+            compact(
+                {
+                    "type": dim_type,
+                    "description": d.get("description"),
+                    "extent": _temporal_extent(record, values or [])
+                    if dim_type == "temporal"
+                    else None,
+                    "values": values,
+                    "reference_system": d.get("reference_system"),
+                    "step": d.get("step"),
+                }
+            )
+        )
     return dims
 
 
-def _cube_variables(record: CDHRecord) -> dict[str, Any]:
-    """CDH ``variables[]`` -> Datacube ``cube:variables`` (keyed by name).
+def _temporal_extent(record: CDHRecord, values: list[str]) -> list[str | None]:
+    """Bounds across the axis values, or the record's coverage when unlisted.
 
-    Note: ``data_type`` is NOT a Datacube variable field; it is carried on the
-    Raster Extension ``raster:bands`` instead (see :func:`_raster_bands`).
-    Classified variables carry ``classification:classes`` (Classification
-    Extension), attached to the relevant variable per mapping-stac §4.4.
+    A temporal axis need not enumerate its steps (daily data over a decade
+    would not), and datacube reads a dimension without an extent as untyped.
     """
-    classes_by_var = _classes_by_variable(record)
-    variables: dict[str, Any] = {}
+    starts = [d for value in values if (d := to_datetime(value))]
+    ends = [d for value in values if (d := to_datetime(value, end=True))]
+    if starts and ends:
+        return [datetime_to_str(min(starts)), datetime_to_str(max(ends))]
+    return [datetime_to_str(value) if value else None for value in coverage(record)]
+
+
+def _cube_variables(record: CDHRecord) -> dict[str, Variable]:
+    """CDH ``variables[]`` -> ``cube:variables``.
+
+    Physical and classification metadata rides on ``raster:bands`` instead.
+    """
+    variables = {}
     for v in record.variables:
         name = v.get("name")
         if not name:
             continue
-        entry: dict[str, Any] = {"type": "data"}
-        entry["dimensions"] = v.get("dimensions", [])
-        if v.get("description"):
-            entry["description"] = v["description"]
-        if v.get("unit"):
-            entry["unit"] = v["unit"]
-        if name in classes_by_var:
-            entry["classification:classes"] = classes_by_var[name]
-        variables[name] = entry
+        variables[name] = Variable.from_dict(
+            {
+                "type": "data",
+                # required by Datacube even when the record omits it
+                "dimensions": v.get("dimensions", []),
+                **compact(
+                    {
+                        "description": v.get("description"),
+                        "unit": v.get("unit"),
+                    }
+                ),
+            }
+        )
     return variables
 
 
-def _classes_by_variable(record: CDHRecord) -> dict[str, list[dict[str, Any]]]:
-    """CDH ``classes[]`` -> ``{variable: [Class Object, ...]}``.
+def _asset_key(value: str) -> str:
+    """STAC puts no pattern on asset keys, so keep the text and drop only what
+    would be awkward as an xarray variable name."""
+    return re.sub(r"[^\w-]+", "_", value).strip("_")
 
-    Each Class Object is ``{value, title, description}`` (CDH ``label`` maps to
-    the STAC Classification ``title``).
-    """
-    out: dict[str, list[dict[str, Any]]] = {}
+
+def _class_name(label: str) -> str:
+    """Classification requires ``^[0-9A-Za-z-_]+$``, so transliterate rather
+    than drop the characters it cannot take; ``title`` keeps the original."""
+    ascii_only = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode()
+    return re.sub(r"[^0-9A-Za-z_-]+", "_", ascii_only).strip("_")
+
+
+def _classes_by_variable(record: CDHRecord) -> dict[str, list[Classification]]:
+    """CDH ``classes[]`` -> Classification Class Objects, keyed by variable."""
+    out: dict[str, list[Classification]] = {}
     for entry in record.classes:
-        var = entry.get("variable")
-        if not var:
+        variable = entry.get("variable")
+        if not variable:
             continue
-        objs: list[dict[str, Any]] = []
+        objs = []
         for c in entry.get("values", []):
-            obj: dict[str, Any] = {}
-            if c.get("value") is not None:
-                obj["value"] = c["value"]
-            if c.get("label"):
-                obj["title"] = c["label"]
-            if c.get("description"):
-                obj["description"] = c["description"]
-            if obj:
-                objs.append(obj)
+            value, label = c.get("value"), c.get("label")
+            if type(value) is not int:  # bool is an int subclass; JSON says no
+                warnings.warn(
+                    f"variable {variable!r}: classification class {label or value!r} "
+                    f"has non-integer value {value!r}; dropped",
+                    stacklevel=2,
+                )
+                continue
+            objs.append(
+                Classification.create(
+                    value=value,
+                    name=_class_name(label or "") or str(value),
+                    title=label,
+                    description=c.get("description"),
+                )
+            )
         if objs:
-            out[var] = objs
+            out[variable] = objs
     return out
-
-
-def _projection(record: CDHRecord) -> dict[str, Any]:
-    """CDH ``spatial.crs`` -> Projection Extension ``proj:code`` (preferred)."""
-    if not (record.spatial and record.spatial.crs):
-        return {}
-    return {"proj:code": str(record.spatial.crs).strip()}
-
-
-def _source_step(record: CDHRecord) -> dict[str, Any] | None:
-    for step in record.processing:
-        if step.get("id") == "source":
-            return step
-    return None
-
-
-def _processing_collection(record: CDHRecord) -> dict[str, Any]:
-    """Source step -> Collection-level Processing Extension fields."""
-    step = _source_step(record)
-    if not step:
-        return {}
-    out: dict[str, Any] = {}
-    if step.get("description"):
-        out["processing:lineage"] = step["description"]
-    if step.get("date"):
-        out["processing:datetime"] = to_rfc3339(step["date"])
-    software = _software(step)
-    if software:
-        out["processing:software"] = software
-    return out
-
-
-def _software(step: dict[str, Any]) -> dict[str, Any]:
-    """``{ <code.url basename>: code.version }`` for ``processing:software``."""
-    code = step.get("code") or {}
-    url, version = code.get("url"), code.get("version")
-    if not url or not version:
-        return {}
-    name = url.rstrip("/").rsplit("/", 1)[-1] or url
-    return {name: version}
-
-
-def _processing_links(record: CDHRecord) -> list[dict[str, Any]]:
-    """code.url -> rel=processing-expression; derived_from -> rel=derived_from."""
-    links: list[dict[str, Any]] = []
-    for step in record.processing:
-        code = step.get("code") or {}
-        if code.get("url"):
-            link: dict[str, Any] = {
-                "rel": "processing-expression",
-                "href": code["url"],
-            }
-            if code.get("version"):
-                link["cgiar-cdh:code_version"] = code["version"]
-            links.append(link)
-    source = _source_step(record)
-    if source:
-        for d in source.get("derived_from", []):
-            if d.get("url"):
-                entry: dict[str, Any] = {"rel": "derived_from", "href": d["url"]}
-                if d.get("title"):
-                    entry["title"] = d["title"]
-                links.append(entry)
-    return links
-
-
-def _asset_processing(record: CDHRecord, entry: Any) -> dict[str, Any]:
-    """Non-source steps referenced by an asset -> asset-level processing fields."""
-    step_ids = getattr(entry, "processing_steps", None) or []
-    steps = [
-        s
-        for s in record.processing
-        if s.get("id") in step_ids and s.get("id") != "source"
-    ]
-    if not steps:
-        return {}
-    last = steps[-1]
-    out: dict[str, Any] = {}
-    if last.get("description"):
-        out["processing:lineage"] = last["description"]
-    if last.get("date"):
-        out["processing:datetime"] = to_rfc3339(last["date"])
-    return out
-
-
-def _raster_bands(record: CDHRecord, entry: Any) -> list[dict[str, Any]]:
-    """Variables -> Raster Extension ``raster:bands`` for a raster asset.
-
-    ``data_type`` (numpy-style) and the asset's ``nodata`` are native
-    ``raster:bands`` fields.
-    """
-    bands: list[dict[str, Any]] = []
-    nodata = getattr(entry, "nodata", None)
-    for v in record.variables:
-        band: dict[str, Any] = {}
-        if v.get("name"):
-            band["name"] = v["name"]
-        if v.get("data_type"):
-            band["data_type"] = v["data_type"]
-        if v.get("unit"):
-            band["unit"] = v["unit"]
-        if nodata not in (None, ""):
-            band["nodata"] = nodata
-        if band:
-            bands.append(band)
-    return bands
-
-
-def _file_size_bytes(value: Any) -> int | None:
-    """Normalize a file size to integer bytes for the File extension.
-
-    The File extension requires ``file:size`` to be an integer number of bytes.
-    CDH authoring allows human strings like ``"500 MB"``; we parse the common
-    cases and otherwise omit the field rather than emit an invalid value.
-    """
-    if value is None or value == "":
-        return None
-    if isinstance(value, int):
-        return value
-    s = str(value).strip().upper().replace(" ", "")
-    units = {"B": 1, "KB": 1000, "MB": 1000**2, "GB": 1000**3, "TB": 1000**4}
-    for suffix, factor in sorted(units.items(), key=lambda kv: -len(kv[0])):
-        if s.endswith(suffix):
-            number = s[: -len(suffix)]
-            try:
-                return int(float(number) * factor)
-            except ValueError:
-                return None
-    try:
-        return int(float(s))
-    except ValueError:
-        return None

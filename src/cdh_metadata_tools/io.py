@@ -7,6 +7,8 @@ from typing import Any
 
 import yaml
 
+from cdh_metadata_tools.errors import RecordError
+
 
 def read_mcf(path: str | Path) -> dict[str, Any]:
     """Read a CDH authoring YAML file into a plain dict.
@@ -17,5 +19,5 @@ def read_mcf(path: str | Path) -> dict[str, Any]:
     text = Path(path).read_text(encoding="utf-8")
     data = yaml.safe_load(text)
     if not isinstance(data, dict):
-        raise ValueError(f"{path}: expected a YAML mapping at the top level")
+        raise RecordError(f"{path}: expected a YAML mapping at the top level")
     return data

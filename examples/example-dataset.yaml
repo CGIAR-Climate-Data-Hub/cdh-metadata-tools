@@ -86,8 +86,11 @@ climate:
 data:
   - name: precip-anomaly-cog
     locations:
-      - url: https://example.org/data/precip_anomaly.tif
+      - url: https://example.org/data/
         title: HTTPS
+    # {time} is a temporal dimension, so it splits into Items; {scenario} is a
+    # cube axis and stays an asset key within each
+    href_template: "precip_anomaly-{time}-{scenario}.tif"
     media_type: image/tiff; application=geotiff; profile=cloud-optimized
     description: Cloud-optimized GeoTIFF of the precipitation anomaly.
 

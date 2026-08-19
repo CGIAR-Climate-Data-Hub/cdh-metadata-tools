@@ -27,4 +27,4 @@ def get_schema(name: str) -> BaseOutputSchema:
         ) from None
 
 
-__all__ = ["SCHEMAS", "get_schema", "BaseOutputSchema"]
+__all__ = ["SCHEMAS", "BaseOutputSchema", "get_schema"]
