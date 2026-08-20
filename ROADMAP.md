@@ -23,13 +23,30 @@ output, since both describe columnar data.
   categorical column — warning on every such record trains people to ignore
   warnings.
 
-## 2. `spatial.resolution` -> cube grid `step`
+## 2. `spatial.resolution` -> cube grid `step` (resolved)
 
-`spatial.resolution[]` grid entries (`xy`, `x`, `y`) should derive
-`cube:dimensions[].step` (with `unit`/`reference_system`) on the spatial grid
-dimensions. Today the full list is emitted as `cgiar-cdh:spatial_resolution`
-only; the lat/lon grid dimensions themselves are not synthesized because they
-are not authored in `dimensions[]`.
+`spatial.resolution[]` grid entries derive `x`/`y` spatial `cube:dimensions`
+with a `step` and a `reference_system`, synthesized from `spatial.bbox` and
+`spatial.crs` - the record already carries everything needed, so nothing new is
+authored. `xy` is shorthand for the same spacing on both axes; `x` and `y` state
+them separately when they differ. An axis the record authors itself wins.
+
+`step` is **positive** on both axes: `extent` is `[min, max]`, so it is the
+space between successive values, not a north-up geotransform's signed pixel
+size. That also sidesteps 18 - a step asserts spacing, not a pixel count, so
+nothing depends on whether the bbox bounds pixel edges or centres.
+
+Units decide the destination, because a cube extent is the record's WGS84 bbox:
+
+| authored `unit` | goes to |
+|---|---|
+| degree | `cube:dimensions[].step` |
+| metre | `raster:bands[].spatial_resolution`, which is *defined* in metres |
+
+A degree value in the raster field would read as centimetres, and a metre step
+against a degree extent describes nothing, so neither is emitted for the wrong
+unit. `cgiar-cdh:spatial_resolution` keeps only point and polygon reporting
+units, matching its `["point", "polygon"]` enum in the encoding schema.
 
 ## 3. OGC Records: `dct:spatial` and `dcat:inSeries`
 
@@ -111,10 +128,10 @@ the standard's intent:
   Contacts extension. A contact with an email appears in both.
 - **Classification values.** Must be integers (the extension requires it);
   non-integer classes are dropped with a warning.
-- **Variable `dimensions` default.** When a `variables[]` entry omits
-  `dimensions`, the encoder emits `dimensions: []` (Datacube requires the field)
-  rather than assuming the variable spans all cube dimensions. Confirm whether an
-  empty list or the full dimension set is the intended default.
+- ~~**Variable `dimensions` default.**~~ Answered by v0.3.0: *"omit when it
+  spans all declared dimensions"*. The encoder now fills an omitted
+  `dimensions` with every cube axis, including the `x`/`y` derived from the
+  grid - a gridded variable does span them.
 
 ## 8. Fill citation metadata from a DOI
 
@@ -399,3 +416,35 @@ uniform the tooling is. A full-globe bbox
 is the one provable case today - centres at ±180 would be the same meridian and
 centres at ±90 would put edges past the poles - but a rule that fires only for
 global grids is a surprise to everyone else.
+
+## 19. Declaring the CDH STAC extension (resolved)
+
+`extensions.py` carries `CDHExtension`, in the same shape as the other four:
+`ext()` to attach, `apply()` to set fields, so declaring the encoding schema and
+populating `cgiar-cdh:*` are one action. Every such field goes through it now,
+including the asset-level `partition` - applied on attach, since an asset
+extension declares itself on the asset's *owner* and so needs one.
+
+The schema is strict -
+
+```json
+"additionalProperties": false,
+"patternProperties": {"^(?!cgiar-cdh:)": {}}
+```
+
+- so any `cgiar-cdh:` field it does not define is rejected. That is the point:
+the standard is now a real check on our output, and it caught two things going
+in.
+
+**`cgiar-cdh:previous_version`** is gone. The extension does not define it, and
+STAC says predecessor with the Version extension's `predecessor-version` link. A
+URL becomes that link; a bare id warns and is dropped rather than invented into
+a field nothing reads. It becomes a real link once a catalog layout gives ids an
+href to resolve against (11). `deprecated` moved to the same extension, which
+already owned it.
+
+**`cgiar-cdh:spatial_resolution`** now carries only point and polygon reporting
+units; grid spacing moved per 2.
+
+Only **v0.3.0** publishes an encoding schema - the v0.2.0 URL is a 404 - and the
+records author v0.3.0 too, so both ends now agree.
