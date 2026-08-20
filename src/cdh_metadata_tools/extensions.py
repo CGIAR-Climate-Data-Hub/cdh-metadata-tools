@@ -20,6 +20,11 @@ PROCESSING_SCHEMA_URI = (
     "https://stac-extensions.github.io/processing/v1.2.0/schema.json"
 )
 THEMES_SCHEMA_URI = "https://stac-extensions.github.io/themes/v1.0.0/schema.json"
+#: The CDH standard's own STAC encoding. Only v0.3.0 publishes one.
+CDH_SCHEMA_URI = (
+    "https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/"
+    "v0.3.0/encodings/stac/schema.json"
+)
 
 ALTERNATE_PROP = "alternate"
 CONTACTS_PROP = "contacts"
@@ -27,6 +32,7 @@ LINEAGE_PROP = "processing:lineage"
 DATETIME_PROP = "processing:datetime"
 SOFTWARE_PROP = "processing:software"
 THEMES_PROP = "themes"
+CDH_PREFIX = "cgiar-cdh:"
 
 
 class AlternateAssetsExtension(
@@ -227,6 +233,63 @@ class ThemesExtension(
     def ext(
         cls, obj: pystac.Item | pystac.Collection, add_if_missing: bool = False
     ) -> ThemesExtension:
+        if isinstance(obj, pystac.Item | pystac.Collection):
+            cls.ensure_has_extension(obj, add_if_missing)
+            return cls(obj)
+        raise pystac.ExtensionTypeError(cls._ext_error_message(obj))
+
+
+class CDHExtension(
+    PropertiesExtension,
+    ExtensionManagementMixin[pystac.Item | pystac.Collection],
+):
+    """The CDH standard's own fields, on an Item, Collection or Asset.
+
+    Unlike the other four this is not a stac-extensions.github.io extension but
+    CDH's own encoding schema, and it is strict: any ``cgiar-cdh:`` field it
+    does not define is rejected. Going through here is what keeps the
+    declaration and the fields in step, so a field nobody defined cannot be
+    published quietly.
+
+    >>> CDHExtension.ext(collection, add_if_missing=True).apply(domain=["climate"])
+    """
+
+    name: Literal["cgiar-cdh"] = "cgiar-cdh"
+
+    def __init__(self, obj: pystac.Item | pystac.Collection | pystac.Asset):
+        self.obj = obj
+        self.properties = (
+            obj.properties if isinstance(obj, pystac.Item) else obj.extra_fields
+        )
+
+    def __repr__(self) -> str:
+        return f"<CDHExtension {type(self.obj).__name__}>"
+
+    def apply(self, **fields: Any) -> None:
+        """Set ``cgiar-cdh:`` fields from their unprefixed names.
+
+        A ``None`` (or empty) value removes the field rather than publishing a
+        blank, which is what ``compact`` did before the extension owned these.
+        """
+        for name, value in fields.items():
+            self._set_property(
+                f"{CDH_PREFIX}{name}",
+                value if value not in (None, "", [], {}) else None,
+            )
+
+    @classmethod
+    def get_schema_uri(cls) -> str:
+        return CDH_SCHEMA_URI
+
+    @classmethod
+    def ext(
+        cls,
+        obj: pystac.Item | pystac.Collection | pystac.Asset,
+        add_if_missing: bool = False,
+    ) -> CDHExtension:
+        if isinstance(obj, pystac.Asset):
+            cls.ensure_owner_has_extension(obj, add_if_missing)
+            return cls(obj)
         if isinstance(obj, pystac.Item | pystac.Collection):
             cls.ensure_has_extension(obj, add_if_missing)
             return cls(obj)
