@@ -349,6 +349,46 @@ def _needs_contact(c: Any) -> bool:
 
 
 # -- collection-level fields ---------------------------------------------
+def _name_url(entry: Any) -> dict[str, str] | None:
+    """The extension's ``nameUrl``: a name, optionally a url, nothing else."""
+    if entry is None:
+        return None
+    data = entry if isinstance(entry, dict) else entry.model_dump()
+    name = data.get("name")
+    return compact({"name": name, "url": data.get("url")}) if name else None
+
+
+def _join_links(record: CDHRecord) -> list[dict[str, Any]]:
+    """``joins[]`` -> a link to the joined record, carrying the key columns.
+
+    ``target`` may be a bare id, which has no href; like a predecessor, that
+    warns rather than becoming a link to nowhere. ``related`` is the rel
+    because nothing registered describes a join.
+    """
+    links = []
+    for join in record.joins:
+        target, left = join.get("target"), join.get("left_fields")
+        right = join.get("right_fields")
+        if not (left and right):
+            continue
+        if not (target and str(target).startswith(("http://", "https://"))):
+            warnings.warn(
+                f"join target {target!r} is not a URL, so it cannot become a "
+                "link and is dropped",
+                stacklevel=2,
+            )
+            continue
+        links.append(
+            {
+                "rel": "related",
+                "href": target,
+                "cgiar-cdh:left_fields": left,
+                "cgiar-cdh:right_fields": right,
+            }
+        )
+    return links
+
+
 def _collection_fields(record: CDHRecord) -> dict[str, Any]:
     """CDH's own fields, unprefixed - :class:`CDHExtension` owns the namespace."""
     cdh, spatial = record.cdh, record.spatial
@@ -358,6 +398,9 @@ def _collection_fields(record: CDHRecord) -> dict[str, Any]:
         {
             "resource_type": record.resource_type,
             "domain": cdh.domain if cdh else None,
+            "geography": spatial.geography if spatial else None,
+            "series": _name_url(record.series),
+            "funding": [u for f in record.funding if (u := _name_url(f))],
             "intended_uses": usage.intended_uses if usage else None,
             "not_recommended_for": usage.not_recommended_for if usage else None,
             "access": None if record.access == "public" else record.access,
@@ -848,6 +891,7 @@ def _links(record: CDHRecord) -> list[pystac.Link]:
             links.append(
                 {"rel": link.rel or "related", "href": link.url, "title": link.name}
             )
+    links.extend(_join_links(record))
     links.extend(describedby_links(record))
     links.extend(processing_links(record))
     return [pystac.Link.from_dict(link) for link in links]

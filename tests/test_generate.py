@@ -818,3 +818,30 @@ def test_z_dimension_is_a_spatial_axis() -> None:
     )
     depth = get_schema("stac").encode(record)["cube:dimensions"]["depth"]
     assert depth == {"type": "spatial", "axis": "z", "values": [0, 10], "unit": "m"}
+
+
+def test_series_funding_geography_and_joins_are_carried() -> None:
+    """All four have a defined home in the extension; none was being filled."""
+    record = _record(
+        spatial={"bbox": [0, 0, 1, 1], "crs": "EPSG:4326", "geography": ["kenya"]},
+        series={"name": "MapSPAM", "url": "https://mapspam.info"},
+        funding=[{"name": "CGIAR Trust Fund"}],
+        joins=[
+            {
+                "target": "https://cdh.example/gaul-2015",
+                "left_fields": ["admin2"],
+                "right_fields": ["adm2_code"],
+            },
+            # a bare id has no href, so it cannot become a link
+            {"target": "gaul-2015", "left_fields": ["a"], "right_fields": ["b"]},
+        ],
+        data=[_zarr()],
+    )
+    with pytest.warns(UserWarning, match="join target"):
+        col = get_schema("stac").encode(record)
+    assert col["cgiar-cdh:geography"] == ["kenya"]
+    assert col["cgiar-cdh:series"] == {"name": "MapSPAM", "url": "https://mapspam.info"}
+    assert col["cgiar-cdh:funding"] == [{"name": "CGIAR Trust Fund"}]
+    joins = [link for link in col["links"] if "cgiar-cdh:left_fields" in link]
+    assert len(joins) == 1
+    assert joins[0]["href"] == "https://cdh.example/gaul-2015"

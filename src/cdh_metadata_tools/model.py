@@ -197,6 +197,7 @@ class CDHRecord(_Base):
     commodities: list[str] = Field(default_factory=list)
 
     # --- provenance / assets / links ---
+    joins: list[dict[str, Any]] = Field(default_factory=list)
     processing: list[dict[str, Any]] = Field(default_factory=list)
     data: list[DataAsset] = Field(default_factory=list)
     additional_assets: list[AdditionalAsset] = Field(default_factory=list)
