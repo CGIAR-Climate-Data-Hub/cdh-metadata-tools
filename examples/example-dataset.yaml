@@ -1,7 +1,13 @@
 # Minimal-but-real CDH authoring record used for demos and tests.
 # Mirrors the structure of templates/full-standard.yaml in cdh-metadata-standard.
-"$schema": https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.2.0/schemas/profiles/cdh.schema.json
-cdh_schema_version: "v0.2.0"
+"$schema": https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.3.0/schemas/profiles/cdh.schema.json
+cdh_schema_version: "v0.3.0"
+
+extensions:
+  - https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.3.0/extensions/cdh/schema.json
+  - https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.3.0/extensions/datacube/schema.json
+  - https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.3.0/extensions/classification/schema.json
+  - https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.3.0/extensions/climate/schema.json
 
 id: cdh-example-precip-anomaly
 title: Example Precipitation Anomaly (2021-2040)
@@ -9,6 +15,7 @@ description: >
   Demonstration dataset of projected precipitation anomaly over East Africa.
   Not real data — used only to exercise the conversion tools.
 license: CC-BY-4.0
+doi: 10.1234/example.5678
 access: public
 resource_type: dataset
 
@@ -30,7 +37,6 @@ citation:
   authors: [Doe Jane, Roe Richard]
   date: "2026"
   publisher: CGIAR Climate Data Hub
-  doi: 10.1234/example.5678
 
 spatial:
   bbox: [21.8, -11.7, 51.4, 18.0]
@@ -47,7 +53,7 @@ dimensions:
     description: Twenty-year future period.
     values: ["2021", "2040"]
   - name: scenario
-    type: cgiar-cdh:scenario
+    type: scenario
     description: SSP scenarios represented in the dataset.
     values: [ssp245, ssp585]
 
@@ -61,6 +67,7 @@ variables:
     dimensions: [scenario]
     description: Categorical crop-suitability class derived from the anomaly.
     data_type: uint8
+    unit: "1"
 
 classes:
   - variable: suitability_class

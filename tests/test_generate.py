@@ -543,8 +543,9 @@ def test_single_document_output(tmp_path: Path, glw4: CDHRecord) -> None:
     assert json.loads(out.read_text())["id"] == "zarr-only"
 
 
-def test_previous_version_id_is_not_a_link(tmp_path: Path) -> None:
-    """The standard defines previous_version as an id, which has no href."""
+def test_previous_version_is_a_link_or_nothing(tmp_path: Path) -> None:
+    """A predecessor is the Version extension's link; there is no field for an
+    id, and the CDH extension rejects one we invent."""
 
     def versioned(**over: Any) -> CDHRecord:
         return _record(
@@ -552,19 +553,25 @@ def test_previous_version_id_is_not_a_link(tmp_path: Path) -> None:
         )
 
     for schema in ("stac", "ogc-records"):
-        out = get_schema(schema).encode(versioned())
-        rels = [link["rel"] for link in out["links"]]
-        assert "predecessor-version" not in rels
+        with pytest.warns(UserWarning, match="is an id, not a URL"):
+            out = get_schema(schema).encode(versioned())
+        assert "predecessor-version" not in [link["rel"] for link in out["links"]]
         fields = out if schema == "stac" else out["properties"]
-        assert fields["cgiar-cdh:previous_version"] == "v1"
+        assert "cgiar-cdh:previous_version" not in fields
 
     # a URL is resolvable, so it stays a link
     out = get_schema("stac").encode(versioned(previous_version="https://e.test/v1"))
     link = next(link for link in out["links"] if link["rel"] == "predecessor-version")
     assert link["href"] == "https://e.test/v1"
-    # and writing the graph no longer fails on an unresolvable relative href
-    STACOutputSchema().save(versioned(), tmp_path, validate=False)
-    assert (tmp_path / "collection.json").exists()
+    # the link's rel belongs to the Version extension, so it must be declared
+    assert any("version" in uri for uri in out["stac_extensions"])
+
+
+def test_deprecated_rides_on_the_version_extension() -> None:
+    """The standard's `deprecated` is the extension's field, not a new one."""
+    out = get_schema("stac").encode(_record(deprecated=True, data=[_zarr()]))
+    assert out["deprecated"] is True
+    assert any("version" in uri for uri in out["stac_extensions"])
 
 
 def test_cli_reports_refusals_without_a_traceback(
@@ -785,3 +792,19 @@ def test_expansion_carries_the_suffix_into_alternates() -> None:
     assert assets["yields"]["alternate"]["s3"]["href"] == "s3://b/crop=*/part.parquet"
     # a size describes one file, so an expansion must not claim the set's
     assert "file:size" not in assets["yields_whea"]
+
+
+def test_validate_checks_the_schema_by_default(tmp_path: Path) -> None:
+    """It returned [] whenever no schema was passed, so `validate` exited 0 on
+    anything. A local copy is the offline path, not an opt-in to checking."""
+    from cdh_metadata_tools.validation import (
+        CDH_SCHEMA_URL,
+        CDH_SCHEMA_VERSION,
+        validate_record,
+    )
+
+    assert CDH_SCHEMA_VERSION in CDH_SCHEMA_URL
+    schema = tmp_path / "profile.json"
+    schema.write_text(json.dumps({"type": "object", "required": ["license"]}))
+    assert validate_record({"license": "CC-BY-4.0"}, schema) == []
+    assert validate_record({}, schema) == ["<root>: 'license' is a required property"]

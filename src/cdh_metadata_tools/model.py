@@ -58,7 +58,6 @@ class Citation(_Base):
     date: str | None = None
     publisher: str | None = None
     url: NonEmptyStr | None = None
-    doi: str | None = None
 
 
 class Series(_Base):
@@ -145,9 +144,16 @@ class Link(_Base):
     description: str | None = None
 
 
+class Usage(_Base):
+    """v0.3.0 moved both under ``cdh.usage``; they map out separately."""
+
+    intended_uses: list[str] = Field(default_factory=list)
+    not_recommended_for: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class CDHBlock(_Base):
     domain: list[str] = Field(default_factory=list)
-    not_recommended_for: list[dict[str, Any]] = Field(default_factory=list)
+    usage: Usage | None = None
 
 
 class CDHRecord(_Base):
@@ -168,6 +174,7 @@ class CDHRecord(_Base):
     updated: str | None = None
     version: str | None = None
     previous_version: str | None = None
+    deprecated: bool | None = None
 
     contact: list[Contact] = Field(default_factory=list)
     citation: Citation | None = None

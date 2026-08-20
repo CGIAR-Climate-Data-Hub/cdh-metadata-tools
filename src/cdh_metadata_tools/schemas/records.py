@@ -83,8 +83,6 @@ class OGCRecordsOutputSchema(BaseOutputSchema):
             props["cgiar-cdh:access_note"] = record.access_note
         if record.note:
             props["cgiar-cdh:note"] = record.note
-        if record.previous_version:
-            props["cgiar-cdh:previous_version"] = record.previous_version
         if record.version:
             props["version"] = record.version
 

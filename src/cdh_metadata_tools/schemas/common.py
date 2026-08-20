@@ -7,6 +7,7 @@ neither encoder has to import the other's internals.
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 from cdh_metadata_tools.model import CDHRecord, Contact, DataAsset
@@ -40,7 +41,7 @@ def citation_string(record: CDHRecord) -> str:
 
 
 def doi(record: CDHRecord) -> str | None:
-    return record.doi or (record.citation.doi if record.citation else None)
+    return record.doi
 
 
 def doi_url(value: str) -> str:
@@ -133,12 +134,22 @@ def describedby_links(record: CDHRecord) -> list[dict[str, Any]]:
 def predecessor_link(record: CDHRecord) -> dict[str, Any] | None:
     """``previous_version`` is an id, so it is a link only when it is a URL.
 
-    A bare id has no resolvable href until something assembles a catalog
-    (ROADMAP 11); until then it is carried as a field instead.
+    Neither output has a field for the id form: STAC says predecessor with the
+    Version extension's link, and the CDH STAC extension rejects any
+    ``cgiar-cdh:`` field it does not define. A bare id needs a catalog to
+    resolve against (ROADMAP 11), so until then it is dropped with a warning
+    rather than invented into a field nothing reads.
     """
     prev = record.previous_version
-    if prev and prev.startswith(("http://", "https://")):
+    if not prev:
+        return None
+    if prev.startswith(("http://", "https://")):
         return {"rel": "predecessor-version", "href": prev}
+    warnings.warn(
+        f"previous_version {prev!r} is an id, not a URL, so it cannot become a "
+        "predecessor-version link and is dropped; give a URL to keep it",
+        stacklevel=2,
+    )
     return None
 
 

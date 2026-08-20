@@ -34,6 +34,7 @@ from pystac.utils import datetime_to_str
 from cdh_metadata_tools.errors import RecordError
 from cdh_metadata_tools.extensions import (
     AlternateAssetsExtension,
+    CDHExtension,
     ContactsExtension,
     ProcessingExtension,
     ThemesExtension,
@@ -63,9 +64,17 @@ from cdh_metadata_tools.schemas.temporal import (
 
 _PROVIDER_ROLES = {r.value for r in pystac.ProviderRole}
 
-#: One bounded field for every cube axis. Per-dimension names would grow the
-#: stac-geoparquet schema a column per name anyone ever authored.
-PARTITION = "cgiar-cdh:partition"
+
+def _apply_cdh(
+    owner: pystac.Collection | pystac.Item | pystac.Asset, fields: dict[str, Any]
+) -> None:
+    """Set CDH fields through the extension, so the URI is declared with them.
+
+    Nothing is declared for a record carrying none: the schema is strict, and
+    an empty claim is still a claim.
+    """
+    if fields:
+        CDHExtension.ext(owner, add_if_missing=True).apply(**fields)
 
 
 def is_raster(entry: CDHAsset) -> bool:
@@ -170,13 +179,12 @@ def build_item(record: CDHRecord) -> pystac.Item:
                 "license": _license(record),
                 "keywords": [keyword_term(k) for k in record.keywords],
                 "providers": [p.to_dict() for p in _providers(record)],
-                **_collection_fields(record),
-                # an Item has no summaries, so these stay plain fields - which
-                # is what puts them in a stac-geoparquet column anyway
-                **_summaries(record),
             }
         ),
     )
+    # an Item has no summaries, so those two stay plain fields - which is what
+    # puts them in a stac-geoparquet column anyway
+    _apply_cdh(item, {**_collection_fields(record), **_summaries(record)})
     if themes := build_themes(record):
         ThemesExtension.ext(item, add_if_missing=True).apply(themes)
     contacts = build_contacts([c for c in record.contact if _needs_contact(c)])
@@ -187,16 +195,19 @@ def build_item(record: CDHRecord) -> pystac.Item:
     for built in _collection_assets(record):
         item.add_asset(built.key, built.asset)
         _apply_asset_extensions(
-            record, item, built.asset, built.entry, suffix=built.suffix
+            record,
+            item,
+            built.asset,
+            built.entry,
+            suffix=built.suffix,
+            mapping=built.mapping,
         )
     for link in _links(record):
         item.add_link(link)
 
     _add_datacube(record, item)
     _add_scientific(record, item)
-    if record.version:
-        item.ext.add("version")
-        item.ext.version.apply(version=record.version)
+    _add_version(record, item)
     return item
 
 
@@ -227,7 +238,7 @@ def build_collection(record: CDHRecord) -> pystac.Collection:
         providers=_providers(record) or None,
         catalog_type=pystac.CatalogType.SELF_CONTAINED,
     )
-    collection.extra_fields.update(_collection_fields(record))
+    _apply_cdh(collection, _collection_fields(record))
     if themes := build_themes(record):
         ThemesExtension.ext(collection, add_if_missing=True).apply(themes)
 
@@ -237,7 +248,9 @@ def build_collection(record: CDHRecord) -> pystac.Collection:
 
     summaries = _summaries(record)
     if summaries:
-        collection.summaries = pystac.Summaries(summaries)
+        collection.summaries = pystac.Summaries(
+            {f"cgiar-cdh:{k}": v for k, v in summaries.items()}
+        )
 
     for built in _collection_assets(record):
         collection.add_asset(built.key, built.asset)
@@ -245,7 +258,12 @@ def build_collection(record: CDHRecord) -> pystac.Collection:
         if isinstance(built.entry, DataAsset):
             _apply_processing(built.asset, processing_chain(record, built.entry))
         _apply_asset_extensions(
-            record, collection, built.asset, built.entry, suffix=built.suffix
+            record,
+            collection,
+            built.asset,
+            built.entry,
+            suffix=built.suffix,
+            mapping=built.mapping,
         )
 
     for link in _links(record):
@@ -253,9 +271,7 @@ def build_collection(record: CDHRecord) -> pystac.Collection:
 
     _add_datacube(record, collection)
     _add_scientific(record, collection)
-    if record.version:
-        collection.ext.add("version")
-        collection.ext.version.apply(version=record.version)
+    _add_version(record, collection)
 
     for item in _items(record):
         collection.add_item(item)
@@ -334,26 +350,32 @@ def _needs_contact(c: Any) -> bool:
 
 # -- collection-level fields ---------------------------------------------
 def _collection_fields(record: CDHRecord) -> dict[str, Any]:
+    """CDH's own fields, unprefixed - :class:`CDHExtension` owns the namespace."""
     cdh, spatial = record.cdh, record.spatial
+    usage = cdh.usage if cdh else None
     climate = record.climate or {}
     return compact(
         {
-            "cgiar-cdh:resource_type": record.resource_type,
-            "cgiar-cdh:domain": cdh.domain if cdh else None,
-            "cgiar-cdh:not_recommended_for": cdh.not_recommended_for if cdh else None,
-            "cgiar-cdh:access": None if record.access == "public" else record.access,
-            "cgiar-cdh:access_note": record.access_note,
-            "cgiar-cdh:note": record.note,
-            "cgiar-cdh:previous_version": record.previous_version,
+            "resource_type": record.resource_type,
+            "domain": cdh.domain if cdh else None,
+            "intended_uses": usage.intended_uses if usage else None,
+            "not_recommended_for": usage.not_recommended_for if usage else None,
+            "access": None if record.access == "public" else record.access,
+            "access_note": record.access_note,
+            "note": record.note,
             **{
-                f"cgiar-cdh:{key}": val
+                key: val
                 for key in ("mip_era", "baseline", "bias_adjustment", "downscaling")
                 # an all-empty dict carries no information
                 if (val := climate.get(key))
                 and (not isinstance(val, dict) or any(val.values()))
             },
-            # full resolution list; deriving cube grid step from it is a TODO
-            "cgiar-cdh:spatial_resolution": spatial.resolution if spatial else None,
+            # only reporting units belong here; grid spacing is a cube step
+            "spatial_resolution": [
+                r
+                for r in (spatial.resolution if spatial else [])
+                if r.get("type") in ("point", "polygon")
+            ],
         }
     )
 
@@ -362,8 +384,8 @@ def _summaries(record: CDHRecord) -> dict[str, Any]:
     climate = record.climate or {}
     return compact(
         {
-            "cgiar-cdh:scenarios": climate.get("scenarios"),
-            "cgiar-cdh:models": climate.get("models"),
+            "scenarios": climate.get("scenarios"),
+            "models": climate.get("models"),
         }
     )
 
@@ -374,6 +396,14 @@ def _add_scientific(record: CDHRecord, owner: pystac.Collection | pystac.Item) -
         return
     owner.ext.add("sci")
     owner.ext.sci.apply(doi=sci_doi, citation=citation or None)
+
+
+def _add_version(record: CDHRecord, owner: pystac.Collection | pystac.Item) -> None:
+    """Version fields, and the extension that owns the predecessor link's rel."""
+    if not (record.version or record.deprecated or predecessor_link(record)):
+        return
+    owner.ext.add("version")
+    owner.ext.version.apply(version=record.version, deprecated=record.deprecated)
 
 
 def _add_datacube(record: CDHRecord, owner: pystac.Collection | pystac.Item) -> None:
@@ -449,7 +479,6 @@ def _store_assets(record: CDHRecord, entry: DataAsset, i: int) -> list[_KeyedAss
     for mapping in _expand(record, template):
         suffix = template.format(**mapping)
         asset = _asset(entry, suffix)
-        asset.extra_fields[PARTITION] = mapping
         values = "_".join(_asset_key(str(v)) for v in mapping.values())
         out.append(_KeyedAsset(f"{name}_{values}", asset, entry, mapping, suffix))
     return out
@@ -495,9 +524,16 @@ def _apply_asset_extensions(
     entry: CDHAsset,
     *,
     suffix: str = "",
-    selected_variable: Any | None = None,
+    mapping: dict[str, Any] | None = None,
 ) -> None:
-    """Extension fields on an owned asset; pystac adds the URIs to the owner."""
+    """Extension fields on an owned asset; pystac adds the URIs to the owner.
+
+    Called after ``add_asset``: an asset extension declares itself on the
+    asset's owner, so it needs one.
+    """
+    mapping = mapping or {}
+    # token values pin this asset's position on the cube axes
+    _apply_cdh(asset, {"partition": mapping})
     if alternate := _alternate(entry, suffix):
         AlternateAssetsExtension.ext(asset, add_if_missing=True).apply(alternate)
 
@@ -511,7 +547,7 @@ def _apply_asset_extensions(
         asset.ext.proj.apply(code=str(record.spatial.crs).strip())
 
     data_entry = entry if isinstance(entry, DataAsset) else None
-    bands = _bands(record, data_entry, selected_variable=selected_variable)
+    bands = _bands(record, data_entry, selected_variable=mapping.get("variable"))
     if bands:
         asset.ext.add("raster")
         asset.ext.raster.apply(bands=bands)
@@ -560,16 +596,16 @@ def _bands(
         variables = [v for v in variables if v.get("name") == selected_variable]
 
     classes = _classes_by_variable(record)
-    nodata = (
-        NoDataStrings(entry.nodata) if isinstance(entry.nodata, str) else entry.nodata
-    )
     bands = []
     for v in variables:
         name = v.get("name")
+        # a variable states its own no-data; the entry's covers the whole set
+        raw = v.get("nodata", entry.nodata)
         band = RasterBand.create(
             data_type=_data_type(v.get("data_type")),
             unit=v.get("unit"),
-            nodata=nodata,
+            nodata=NoDataStrings(raw) if isinstance(raw, str) else raw,
+            spatial_resolution=_metre_resolution(record),
         )
         if name:
             band.properties["name"] = name
@@ -619,8 +655,9 @@ def _items(record: CDHRecord) -> list[pystac.Item]:
             datetime=instant,
             start_datetime=start,
             end_datetime=end,
-            properties=_item_properties(record, members),
+            properties={},
         )
+        _apply_cdh(item, _item_properties(record, members))
         if sci_doi := doi(record):
             item.ext.add("sci")
             item.ext.sci.apply(doi=sci_doi)
@@ -635,7 +672,7 @@ def _items(record: CDHRecord) -> list[pystac.Item]:
                 member.asset,
                 member.entry,
                 suffix=member.suffix,
-                selected_variable=member.mapping.get("variable"),
+                mapping=member.mapping,
             )
         for link in processing_links(record, *rasters):
             item.add_link(pystac.Link.from_dict(link))
@@ -657,9 +694,9 @@ def _item_properties(record: CDHRecord, members: list[_KeyedAsset]) -> dict[str,
             coverage.setdefault(axis, set()).add(str(value))
     return compact(
         {
-            PARTITION: {axis: sorted(v) for axis, v in coverage.items()},
-            "cgiar-cdh:domain": record.cdh.domain if record.cdh else None,
-            "cgiar-cdh:resource_type": record.resource_type,
+            "partition": {axis: sorted(v) for axis, v in coverage.items()},
+            "domain": record.cdh.domain if record.cdh else None,
+            "resource_type": record.resource_type,
         }
     )
 
@@ -758,7 +795,6 @@ def _item_assets(record: CDHRecord) -> list[_KeyedAsset]:
             key = "_".join(_asset_key(p) for p in parts)
             suffix = template.format(**mapping)
             asset = _asset(entry, suffix)
-            asset.extra_fields[PARTITION] = mapping
             out.append(_KeyedAsset(key, asset, entry, mapping, suffix))
     return out
 
@@ -818,13 +854,92 @@ def _links(record: CDHRecord) -> list[pystac.Link]:
 
 
 # -- datacube -------------------------------------------------------------
+#: A cube extent is the record's WGS84 bbox, so only a step in the same units
+#: describes it. Metres belong on the raster band instead.
+DEGREE_UNITS = frozenset({"degree", "degrees", "deg"})
+METRE_UNITS = frozenset({"m", "metre", "metres", "meter", "meters"})
+
+
+def _grid_steps(record: CDHRecord) -> dict[str, float]:
+    """Grid spacing per axis in degrees, from ``spatial.resolution``.
+
+    ``xy`` is shorthand for the same spacing on both axes; ``x`` and ``y`` say
+    them separately when they differ.
+    """
+    steps: dict[str, float] = {}
+    for entry in record.spatial.resolution if record.spatial else []:
+        value = entry.get("value")
+        if value is None or str(entry.get("unit", "")).lower() not in DEGREE_UNITS:
+            continue
+        if entry.get("type") == "xy":
+            steps["x"] = steps["y"] = float(value)
+        elif entry.get("type") in ("x", "y"):
+            steps[str(entry["type"])] = float(value)
+    return steps
+
+
+def _metre_resolution(record: CDHRecord) -> float | None:
+    """Grid spacing in metres, the only unit ``raster:bands`` takes."""
+    for entry in record.spatial.resolution if record.spatial else []:
+        if (
+            entry.get("type") in ("xy", "x")
+            and entry.get("value") is not None
+            and str(entry.get("unit", "")).lower() in METRE_UNITS
+        ):
+            return float(entry["value"])
+    return None
+
+
+def _reference_system(crs: str | None) -> int | str | None:
+    """Datacube takes an EPSG code as an integer, anything else as WKT2."""
+    code = (crs or "").strip()
+    if code.upper().startswith("EPSG:") and code[5:].isdigit():
+        return int(code[5:])
+    return code or None
+
+
+def _spatial_dimensions(record: CDHRecord) -> dict[str, Dimension]:
+    """``x``/``y`` cube axes, derived from the extent and the grid spacing.
+
+    The grid belongs here rather than in ``cgiar-cdh:spatial_resolution``,
+    which carries only point and polygon reporting units. ``step`` is positive
+    on both axes: ``extent`` is ``[min, max]``, so it is the space between
+    successive values, not a north-up geotransform's signed pixel size.
+    """
+    steps = _grid_steps(record)
+    bbox = first_bbox(record)
+    if not (steps and bbox):
+        return {}
+    west, south, east, north = (
+        (bbox[0], bbox[1], bbox[3], bbox[4]) if len(bbox) == 6 else bbox
+    )
+    crs = _reference_system(record.spatial.crs if record.spatial else None)
+    extents = {"x": [west, east], "y": [south, north]}
+    return {
+        axis: Dimension.from_dict(
+            compact(
+                {
+                    "type": "spatial",
+                    "axis": axis,
+                    "extent": extents[axis],
+                    "step": step,
+                    "reference_system": crs,
+                }
+            )
+        )
+        for axis, step in steps.items()
+        if axis in extents
+    }
+
+
 def _cube_dimensions(record: CDHRecord) -> dict[str, Dimension]:
     """CDH ``dimensions[]`` -> ``cube:dimensions``.
 
     Temporal values are normalized to strings and give their dimension's
     extent. ``step`` remains the authored cadence.
     """
-    dims = {}
+    # authored axes win: a record that states its own x/y is not second-guessed
+    dims = _spatial_dimensions(record)
     for d in record.dimensions:
         name = d.get("name")
         if not name:
@@ -868,6 +983,9 @@ def _cube_variables(record: CDHRecord) -> dict[str, Variable]:
 
     Physical and classification metadata rides on ``raster:bands`` instead.
     """
+    # the standard reads an omitted dimensions as "spans all of them", which
+    # includes the x/y axes derived from the grid
+    every = list(_cube_dimensions(record))
     variables = {}
     for v in record.variables:
         name = v.get("name")
@@ -876,8 +994,7 @@ def _cube_variables(record: CDHRecord) -> dict[str, Variable]:
         variables[name] = Variable.from_dict(
             {
                 "type": "data",
-                # required by Datacube even when the record omits it
-                "dimensions": v.get("dimensions", []),
+                "dimensions": v.get("dimensions") or every,
                 **compact(
                     {
                         "description": v.get("description"),
