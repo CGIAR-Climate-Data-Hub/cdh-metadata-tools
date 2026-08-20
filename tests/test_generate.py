@@ -865,3 +865,35 @@ def test_related_publications_become_sci_publications(glw4: CDHRecord) -> None:
     assert get_schema("stac").encode(both)["sci:publications"] == [
         {"doi": "10.1234/abc", "citation": "Doe J. (2020). A paper"}
     ]
+
+
+def test_table_columns_land_where_the_tables_are() -> None:
+    """Columns describe the whole resource only when all of it is a table;
+    alongside a store they describe just that asset."""
+    parquet = _entry(
+        "t", "https://e/a.parquet", media_type="application/vnd.apache.parquet"
+    )
+    fields = {
+        "spatial": {
+            "bbox": [0, 0, 1, 1],
+            "crs": "EPSG:4326",
+            "geometry_column": "geom",
+        },
+        "dimensions": [{"name": "crop", "type": "crop", "values": ["whea"]}],
+        "variables": [
+            {"name": "yield", "description": "Yield", "data_type": "float32"}
+        ],
+    }
+    expected = [
+        {"name": "crop"},
+        {"name": "yield", "description": "Yield", "type": "float32"},
+    ]
+
+    only = get_schema("stac").encode(_record(**fields, data=[parquet]))
+    assert only["table:columns"] == expected
+    assert only["table:primary_geometry"] == "geom"
+
+    mixed = get_schema("stac").encode(_record(**fields, data=[parquet, _zarr()]))
+    assert "table:columns" not in mixed
+    assert mixed["assets"]["t"]["table:columns"] == expected
+    assert "table:columns" not in mixed["assets"]["zarr"]

@@ -6,7 +6,7 @@ Scientific extensions. STAC output validates against the official schemas
 (`test_pystac_schema_validation` passes with network). The items below are the
 remaining `TODO(crosswalk)` markers plus decisions the team should confirm.
 
-## 1. Table extension for tabular data
+## 1. Table extension for tabular data (resolved)
 
 `spec/mapping-stac.md` §4.4: tabular data should use the Table Extension
 (`table:columns`), and `spatial.geometry_column` maps to
@@ -450,3 +450,38 @@ units; grid spacing moved per 2.
 
 Only **v0.3.0** publishes an encoding schema - the v0.2.0 URL is a 404 - and the
 records author v0.3.0 too, so both ends now agree.
+
+## 20. Partition files stay assets, against the precedent (decided)
+
+A templated store or table expands to a glob asset plus every part, so a
+40-crop Hive partition puts 41 assets on the Collection. No major catalogue
+does this:
+
+| | data assets on the Collection |
+|---|---|
+| Overture `division` | none - each parquet part is an **Item**, with a bbox and row count read from the file |
+| Planetary Computer `eclipse` | one, pointing at a **directory** (`abfs://eclipse/Chicago/`) |
+| PC `gbif`, `ms-buildings` | none - items only |
+
+Both alternatives were considered and rejected for CDH:
+
+- **Parts as Items** needs a footprint and row count per part. This tool never
+  opens a file, and a CDH record carries one bbox for the whole dataset, so
+  every part would claim the same extent - which fuses in the raster loaders
+  (see 9). It becomes available if 14 ever lands.
+- **The glob alone** is what `eclipse` does and it is cleaner, but it assumes
+  the reader prunes for itself. CDH's audience includes people reaching for
+  `read_parquet()` on one file, and an asset list they can click is the
+  difference between adopting the catalogue and ignoring it.
+
+So parts are enumerated deliberately, and the glob is listed first as the
+canonical bulk read. Revisit if a record's part count makes the Collection
+unreadable in a browser - distinct `roles` on the glob and the parts would let
+a client collapse them without removing anything.
+
+Sub-collections per format were rejected separately: one CDH record is one
+dataset, and everything descriptive (`cube:dimensions`, themes, contacts,
+`sci:doi`, license, providers) lives at record level. Children would either
+duplicate it or lack it, and would carry identical extents because the record
+has only one. Overture's collections are different *datasets*, not encodings
+of one, so they are not precedent for it.

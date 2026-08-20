@@ -29,6 +29,7 @@ from pystac.extensions.classification import Classification, ClassificationExten
 from pystac.extensions.datacube import Dimension, Variable
 from pystac.extensions.raster import DataType, NoDataStrings, RasterBand
 from pystac.extensions.scientific import Publication
+from pystac.extensions.table import Column, TableExtension
 from pystac.utils import datetime_to_str
 
 from cdh_metadata_tools.errors import RecordError
@@ -75,6 +76,27 @@ def _apply_cdh(
     """
     if fields:
         CDHExtension.ext(owner, add_if_missing=True).apply(**fields)
+
+
+#: A table is a thing with columns. Zarr is a cube and is deliberately absent.
+TABLE_MEDIA_TYPES = frozenset(
+    {
+        "application/vnd.apache.parquet",
+        "application/x-parquet",
+        "application/geopackage+sqlite3",
+        "application/vnd.flatgeobuf",
+        "text/csv",
+    }
+)
+
+
+def _base_media_type(entry: CDHAsset) -> str:
+    """The media type without its parameters (``; version=3``)."""
+    return (entry.media_type or "").split(";")[0].strip().lower()
+
+
+def is_table(entry: CDHAsset) -> bool:
+    return _base_media_type(entry) in TABLE_MEDIA_TYPES
 
 
 def is_raster(entry: CDHAsset) -> bool:
@@ -192,7 +214,8 @@ def build_item(record: CDHRecord) -> pystac.Item:
         ContactsExtension.ext(item, add_if_missing=True).apply(contacts)
 
     _apply_processing(item, processing_chain(record, *record.data))
-    for built in _collection_assets(record):
+    item_built = _collection_assets(record)
+    for built in item_built:
         item.add_asset(built.key, built.asset)
         _apply_asset_extensions(
             record,
@@ -206,6 +229,7 @@ def build_item(record: CDHRecord) -> pystac.Item:
         item.add_link(link)
 
     _add_datacube(record, item)
+    _add_table(record, item, item_built)
     _add_scientific(record, item)
     _add_version(record, item)
     return item
@@ -252,7 +276,8 @@ def build_collection(record: CDHRecord) -> pystac.Collection:
             {f"cgiar-cdh:{k}": v for k, v in summaries.items()}
         )
 
-    for built in _collection_assets(record):
+    collection_assets = _collection_assets(record)
+    for built in collection_assets:
         collection.add_asset(built.key, built.asset)
         # on a Collection the extension places processing on the asset
         if isinstance(built.entry, DataAsset):
@@ -270,6 +295,7 @@ def build_collection(record: CDHRecord) -> pystac.Collection:
         collection.add_link(link)
 
     _add_datacube(record, collection)
+    _add_table(record, collection, collection_assets)
     _add_scientific(record, collection)
     _add_version(record, collection)
 
@@ -467,6 +493,61 @@ def _add_version(record: CDHRecord, owner: pystac.Collection | pystac.Item) -> N
         return
     owner.ext.add("version")
     owner.ext.version.apply(version=record.version, deprecated=record.deprecated)
+
+
+def _table_columns(record: CDHRecord) -> list[Column]:
+    """``dimensions[]`` and ``variables[]`` as ``table:columns``.
+
+    The same authored fields are cube axes for a gridded asset and columns for
+    a tabular one - what differs is the asset, not the record. Only ``name`` is
+    required, so an axis with no dtype is still a column, as Overture's are.
+    """
+    return [
+        Column(
+            compact(
+                {
+                    "name": name,
+                    "description": field.get("description"),
+                    "type": field.get("data_type"),
+                }
+            )
+        )
+        # keys first, then measures, as a table is usually laid out
+        for field in (*record.dimensions, *record.variables)
+        if (name := field.get("name"))
+    ]
+
+
+def _add_table(
+    record: CDHRecord,
+    owner: pystac.Collection | pystac.Item,
+    built: list[_KeyedAsset],
+) -> None:
+    """Table fields, on the owner when every asset is one, else per asset.
+
+    Columns describe the whole resource only when the whole resource is a
+    table; alongside a Zarr or a COG they describe just that asset, which is
+    also the only placement that stays true when the record mixes formats.
+    ``table:row_count`` is omitted throughout: it needs the file.
+    """
+    data = [d for d in record.data if d.locations]
+    tables = [d for d in data if is_table(d)]
+    columns = _table_columns(record)
+    if not (tables and columns):
+        return
+    geometry_column = record.spatial.geometry_column if record.spatial else None
+
+    def apply(target: pystac.Collection | pystac.Item | pystac.Asset) -> None:
+        TableExtension.ext(target, add_if_missing=True).columns = columns
+        if geometry_column:
+            TableExtension.ext(target).primary_geometry = geometry_column
+
+    if len(tables) == len(data):
+        apply(owner)
+        return
+    for keyed in built:
+        if is_table(keyed.entry):
+            apply(keyed.asset)
 
 
 def _add_datacube(record: CDHRecord, owner: pystac.Collection | pystac.Item) -> None:
