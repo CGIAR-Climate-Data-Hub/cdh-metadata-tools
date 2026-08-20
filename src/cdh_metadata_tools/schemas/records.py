@@ -73,7 +73,7 @@ class OGCRecordsOutputSchema(BaseOutputSchema):
             props["contacts"] = contacts
 
         if record.citation:
-            props["cgiar-cdh:citation"] = citation_string(record)
+            props["cgiar-cdh:citation"] = citation_string(record.citation)
         if record.cdh and record.cdh.domain:
             props["cgiar-cdh:domain"] = record.cdh.domain
         # EU accessRights NAL (GeoDCAT); omit == public

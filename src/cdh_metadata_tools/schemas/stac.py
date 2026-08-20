@@ -29,6 +29,7 @@ import pystac
 from pystac.extensions.classification import Classification, ClassificationExtension
 from pystac.extensions.datacube import Dimension, Variable
 from pystac.extensions.raster import DataType, NoDataStrings, RasterBand
+from pystac.extensions.scientific import Publication
 from pystac.utils import datetime_to_str
 
 from cdh_metadata_tools.errors import RecordError
@@ -434,11 +435,31 @@ def _summaries(record: CDHRecord) -> dict[str, Any]:
 
 
 def _add_scientific(record: CDHRecord, owner: pystac.Collection | pystac.Item) -> None:
-    sci_doi, citation = doi(record), citation_string(record)
-    if not (sci_doi or citation):
+    """DOI, citation and related works - the sci extension holds all three."""
+    sci_doi, citation = doi(record), citation_string(record.citation)
+    publications = [
+        pub
+        for p in record.related_publications
+        if (
+            pub := Publication(
+                doi=p.get("doi"), citation=citation_string(p.get("citation")) or None
+            )
+        ).doi
+        or pub.citation
+    ]
+    if not (sci_doi or citation or publications):
         return
     owner.ext.add("sci")
-    owner.ext.sci.apply(doi=sci_doi, citation=citation or None)
+    owner.ext.sci.apply(
+        doi=sci_doi, citation=citation or None, publications=publications or None
+    )
+    if publications:
+        # pystac writes citation: null for a publication carrying only a doi,
+        # and the schema wants a string or nothing
+        fields = (
+            owner.properties if isinstance(owner, pystac.Item) else owner.extra_fields
+        )
+        fields["sci:publications"] = [compact(p) for p in fields["sci:publications"]]
 
 
 def _add_version(record: CDHRecord, owner: pystac.Collection | pystac.Item) -> None:

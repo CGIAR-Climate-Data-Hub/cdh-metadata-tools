@@ -845,3 +845,23 @@ def test_series_funding_geography_and_joins_are_carried() -> None:
     joins = [link for link in col["links"] if "cgiar-cdh:left_fields" in link]
     assert len(joins) == 1
     assert joins[0]["href"] == "https://cdh.example/gaul-2015"
+
+
+def test_related_publications_become_sci_publications(glw4: CDHRecord) -> None:
+    """The sci extension already has a home for related works."""
+    col = get_schema("stac").encode(glw4)
+    # a publication with only a doi must not carry a null citation
+    assert col["sci:publications"] == [{"doi": "10.1371/journal.pone.0133381"}]
+
+    both = _record(
+        related_publications=[
+            {
+                "doi": "10.1234/abc",
+                "citation": {"authors": ["Doe J"], "date": "2020", "title": "A paper"},
+            }
+        ],
+        data=[_zarr()],
+    )
+    assert get_schema("stac").encode(both)["sci:publications"] == [
+        {"doi": "10.1234/abc", "citation": "Doe J. (2020). A paper"}
+    ]

@@ -27,15 +27,20 @@ def keyword_term(kw: Any) -> str:
 
 
 # -- citation -------------------------------------------------------------
-def citation_string(record: CDHRecord) -> str:
-    c = record.citation
-    if not c:
+def citation_string(citation: Any) -> str:
+    """A structured citation as the one string STAC's sci extension takes.
+
+    Takes the record's own citation or a ``related_publications[]`` entry's,
+    which are the same shape.
+    """
+    if not citation:
         return ""
+    c = citation if isinstance(citation, dict) else citation.model_dump()
     parts = [
-        ", ".join(c.authors) if c.authors else "",
-        f"({c.date})" if c.date else "",
-        c.title or "",
-        c.publisher or "",
+        ", ".join(c.get("authors") or []),
+        f"({c['date']})" if c.get("date") else "",
+        c.get("title") or "",
+        c.get("publisher") or "",
     ]
     return ". ".join(p for p in parts if p)
 
