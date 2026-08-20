@@ -1,8 +1,8 @@
 # Roadmap / suggested issues
 
 The STAC and OGC API - Records encoders cover the core crosswalk plus the
-Datacube, Classification, Raster, Projection, Processing, Themes, Climate and
-Scientific extensions. STAC output validates against the official schemas
+Datacube, Classification, Raster, Projection, Processing, Themes, Climate,
+Scientific, Version, Table and CDH extensions. STAC output validates against the official schemas
 (`test_pystac_schema_validation` passes with network). The items below are the
 remaining `TODO(crosswalk)` markers plus decisions the team should confirm.
 

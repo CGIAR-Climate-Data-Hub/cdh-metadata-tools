@@ -8,9 +8,9 @@ store or table is opened whole and stays a Collection asset. ``href_template``
 only on a temporal axis - and expands a store into a glob plus its files.
 
 Built on the pystac object model, so declaring an extension and setting its
-fields are the same action and cannot drift apart.
-
-TODO(crosswalk): Table extension for tabular data.
+fields are the same action and cannot drift apart - including CDH's own
+namespace, whose encoding schema rejects any ``cgiar-cdh:`` field it does not
+define.
 """
 
 from __future__ import annotations

@@ -189,11 +189,19 @@ MVP. STAC output validates against the official STAC schemas
 - Discovery facets: `spatial.geography`, `series` and `funding` ->
   `cgiar-cdh:*`; `joins[]` -> `rel=related` links carrying
   `cgiar-cdh:left_fields`/`right_fields`.
+- Table: `dimensions[]` + `variables[]` -> `table:columns` and
+  `spatial.geometry_column` -> `table:primary_geometry`, on the Collection when
+  every asset is a table and on the asset when the record mixes formats. The
+  same authored fields are cube axes for a gridded asset and columns for a
+  tabular one - what differs is the asset, not the record.
+- Footprints: `spatial.bbox` may list disjoint boxes; the geometry draws each
+  one rather than their union, so it never claims the gaps between them.
 - OGC API - Records: core + contacts + themes + processing + `cgiar-cdh:*`.
 
 Every `cgiar-cdh:` field goes through `CDHExtension`, so the encoding schema
 URI is declared with the fields rather than beside them - and the schema is
 strict, rejecting any it does not define.
 
-Still `TODO(crosswalk)` in the encoders: Table extension for tabular data, and
-`dct:spatial` / `dcat:inSeries` on the OGC Records side.
+The one remaining `TODO(crosswalk)` is `dct:spatial` / `dcat:inSeries` on the
+OGC Records side; STAC already carries both as `cgiar-cdh:geography` and
+`cgiar-cdh:series`.
