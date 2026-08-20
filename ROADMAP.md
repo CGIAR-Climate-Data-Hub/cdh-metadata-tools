@@ -52,7 +52,9 @@ units, matching its `["point", "polygon"]` enum in the encoding schema.
 
 Per the crosswalk, `spatial.geography[]` -> `properties["dct:spatial"]` (place
 IRIs, GeoDCAT) and `series` -> `properties["dcat:inSeries"]` (DCAT 3 dataset
-series). Neither is emitted yet.
+series). Neither is emitted yet **by the OGC Records encoder**; STAC carries
+both as `cgiar-cdh:geography` and `cgiar-cdh:series`, so this is the remaining
+half.
 
 ## 4. DataPackage output schema (deferred, scope-dependent)
 

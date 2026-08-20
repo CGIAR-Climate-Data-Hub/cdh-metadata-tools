@@ -10,8 +10,7 @@ only on a temporal axis - and expands a store into a glob plus its files.
 Built on the pystac object model, so declaring an extension and setting its
 fields are the same action and cannot drift apart.
 
-TODO(crosswalk): spatial.resolution -> cube step on the spatial grid; Table
-extension for tabular data; joins[].
+TODO(crosswalk): Table extension for tabular data.
 """
 
 from __future__ import annotations

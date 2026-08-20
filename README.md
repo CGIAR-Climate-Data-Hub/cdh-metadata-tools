@@ -177,7 +177,23 @@ MVP. STAC output validates against the official STAC schemas
   `derived_from` -> `rel=derived_from`; subsequent steps -> asset-level
   `processing:*`.
 - Climate: `climate.*` -> `cgiar-cdh:*` (collection-level) / `summaries`.
+- Grid spacing: `spatial.resolution` derives `x`/`y` spatial `cube:dimensions`
+  with a `step` for a degree grid, or `raster:bands[].spatial_resolution` for a
+  metre one. `cgiar-cdh:spatial_resolution` keeps only point and polygon
+  reporting units, and a `z` dimension serializes as datacube's spatial/z axis.
+- Scientific: `doi`, `citation` and `related_publications` -> `sci:doi`,
+  `sci:citation` and `sci:publications`.
+- Version: `version` and `deprecated` ride the Version extension; a
+  `previous_version` URL becomes its `predecessor-version` link, and a bare id
+  warns rather than becoming a link to nowhere.
+- Discovery facets: `spatial.geography`, `series` and `funding` ->
+  `cgiar-cdh:*`; `joins[]` -> `rel=related` links carrying
+  `cgiar-cdh:left_fields`/`right_fields`.
 - OGC API - Records: core + contacts + themes + processing + `cgiar-cdh:*`.
 
-Still `TODO(crosswalk)` in the encoders: Table extension for tabular data,
-`spatial.resolution` -> cube grid `step`, `dct:spatial`, and `dcat:inSeries`.
+Every `cgiar-cdh:` field goes through `CDHExtension`, so the encoding schema
+URI is declared with the fields rather than beside them - and the schema is
+strict, rejecting any it does not define.
+
+Still `TODO(crosswalk)` in the encoders: Table extension for tabular data, and
+`dct:spatial` / `dcat:inSeries` on the OGC Records side.
