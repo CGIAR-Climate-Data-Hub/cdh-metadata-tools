@@ -56,7 +56,7 @@ from cdh_metadata_tools.schemas.common import (
     processing_chain,
     processing_links,
 )
-from cdh_metadata_tools.schemas.spatial import bbox_to_polygon, bbox_union, first_bbox
+from cdh_metadata_tools.schemas.spatial import bbox_union, first_bbox, geometry
 from cdh_metadata_tools.schemas.temporal import (
     coverage,
     to_datetime,
@@ -794,7 +794,7 @@ def _items(record: CDHRecord) -> list[pystac.Item]:
         position = "-".join(_asset_key(str(v)) for v in when) or "data"
         item = pystac.Item(
             id=f"{record.id}-{position}",
-            geometry=bbox_to_polygon(bbox) if bbox else None,
+            geometry=geometry(record),
             bbox=bbox,
             datetime=instant,
             start_datetime=start,

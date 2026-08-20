@@ -50,23 +50,36 @@ def _lon_union(spans: list[tuple[float, float]]) -> tuple[float, float]:
     return start, _wrap(start + cover)
 
 
-def bbox_to_polygon(bbox: list[float]) -> dict[str, Any]:
-    """GeoJSON geometry for a bounding box.
+def bbox_to_polygon(boxes: list[list[float]]) -> dict[str, Any]:
+    """GeoJSON geometry for one or more bounding boxes.
 
-    A box crossing the antimeridian becomes a MultiPolygon split at 180, which
-    is what RFC 7946 asks for and what keeps the footprint from spanning the
-    globe the long way.
+    Several boxes are disjoint coverage of one resource, and a box crossing
+    the antimeridian is two rings (RFC 7946), so anything but a single simple
+    box is a MultiPolygon. Drawing the union instead would claim the gaps
+    between the boxes, which no data covers.
     """
-    west, south, east, north = _xy(bbox)
-    if crosses_antimeridian(bbox):
-        return {
-            "type": "MultiPolygon",
-            "coordinates": [
-                [_ring(west, south, 180.0, north)],
-                [_ring(-180.0, south, east, north)],
-            ],
-        }
-    return {"type": "Polygon", "coordinates": [_ring(west, south, east, north)]}
+    parts = []
+    for box in boxes:
+        west, south, east, north = _xy(box)
+        if crosses_antimeridian(box):
+            parts.append([_ring(west, south, 180.0, north)])
+            parts.append([_ring(-180.0, south, east, north)])
+        else:
+            parts.append([_ring(west, south, east, north)])
+    if len(parts) == 1:
+        return {"type": "Polygon", "coordinates": parts[0]}
+    return {"type": "MultiPolygon", "coordinates": parts}
+
+
+def geometry(record: CDHRecord) -> dict[str, Any] | None:
+    """The record's footprint: every authored box, not their union.
+
+    The Item's ``bbox`` stays the union - RFC 7946 §5 defines it as the bounds
+    of the geometry - so the over-claim is confined to the box, which is
+    inherent to any footprint that is not a rectangle.
+    """
+    boxes = record.spatial.bbox if record.spatial else []
+    return bbox_to_polygon(boxes) if boxes else None
 
 
 def _ring(xmin: float, ymin: float, xmax: float, ymax: float) -> list[list[float]]:

@@ -595,7 +595,7 @@ def test_antimeridian_union_keeps_the_narrow_arc() -> None:
 
 def test_antimeridian_geometry_is_split_at_180() -> None:
     """A wrapping box drawn as one ring circles the globe the long way."""
-    geometry = bbox_to_polygon([177.0, -20.0, -175.0, -15.0])
+    geometry = bbox_to_polygon([[177.0, -20.0, -175.0, -15.0]])
     assert geometry["type"] == "MultiPolygon"
     lons = [x for part in geometry["coordinates"] for ring in part for x, _ in ring]
     assert min(lons) == -180.0 and max(lons) == 180.0
@@ -897,3 +897,19 @@ def test_table_columns_land_where_the_tables_are() -> None:
     assert "table:columns" not in mixed
     assert mixed["assets"]["t"]["table:columns"] == expected
     assert "table:columns" not in mixed["assets"]["zarr"]
+
+
+def test_disjoint_boxes_are_drawn_not_unioned() -> None:
+    """Drawing the union would claim the gap between the boxes, which no data
+    covers; bbox stays the union because RFC 7946 defines it that way."""
+    record = _record(
+        spatial={"bbox": [[0, 0, 10, 10], [50, 40, 60, 50]], "crs": "EPSG:4326"},
+        data=[_entry("cog")],
+    )
+    item = STACOutputSchema().encode_items(record)[0]
+    assert item["bbox"] == [0, 0, 60, 50]
+    assert item["geometry"]["type"] == "MultiPolygon"
+    assert len(item["geometry"]["coordinates"]) == 2
+    # a single box is still a plain Polygon
+    one = _record(spatial={"bbox": [0, 0, 10, 10]}, data=[_entry("cog")])
+    assert STACOutputSchema().encode_items(one)[0]["geometry"]["type"] == "Polygon"

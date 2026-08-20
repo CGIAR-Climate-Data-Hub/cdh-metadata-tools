@@ -24,7 +24,7 @@ from cdh_metadata_tools.schemas.common import (
     predecessor_link,
     processing_links,
 )
-from cdh_metadata_tools.schemas.spatial import bbox_to_polygon, first_bbox
+from cdh_metadata_tools.schemas.spatial import geometry
 from cdh_metadata_tools.schemas.temporal import coverage, to_rfc3339
 
 CONFORMS_TO = [
@@ -38,12 +38,11 @@ class OGCRecordsOutputSchema(BaseOutputSchema):
     outputformat = "json"
 
     def encode(self, record: CDHRecord) -> dict[str, Any]:
-        bbox = first_bbox(record)
         rec: dict[str, Any] = {
             "id": record.id,
             "type": "Feature",
             "conformsTo": CONFORMS_TO,
-            "geometry": bbox_to_polygon(bbox) if bbox else None,
+            "geometry": geometry(record),
             "properties": self._properties(record),
             "links": self._links(record),
         }

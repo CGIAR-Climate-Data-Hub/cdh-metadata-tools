@@ -485,3 +485,26 @@ dataset, and everything descriptive (`cube:dimensions`, themes, contacts,
 duplicate it or lack it, and would carry identical extents because the record
 has only one. Overture's collections are different *datasets*, not encodings
 of one, so they are not precedent for it.
+
+## 21. Disjoint boxes are one footprint, not several Items
+
+`spatial.bbox` may list several boxes for disjoint coverage. The Collection
+extent already reports `[union, box1, box2, ...]`, but an Item drew a single
+polygon over the union - claiming the gaps between the boxes, which no data
+covers. It now draws every box as a MultiPolygon, with `bbox` still the union
+because RFC 7946 §5 defines it as the bounds of the geometry. The remaining
+over-claim is the box alone, which is inherent to any footprint that is not a
+rectangle.
+
+Separate Items would be right when **different files cover different boxes** -
+but the record cannot say which asset covers which box, and the common case is
+the opposite: one asset with disjoint coverage (a global COG with nodata
+between, a multi-country mosaic). Splitting that would repeat one href under
+several footprints, and odc-stac or STACIT would read the same file once per
+Item while mosaicking.
+
+When genuinely different regions appear, the mechanism is a **spatial
+dimension** the `href_template` expands over, which is 14 - not a binding from
+`spatial.bbox[i]` to `data[j]`. That reuses the routing 9 established and gives
+each region its own Item honestly, and it needs the per-region footprints that
+only reading the files supplies.
