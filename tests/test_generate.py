@@ -808,3 +808,13 @@ def test_validate_checks_the_schema_by_default(tmp_path: Path) -> None:
     schema.write_text(json.dumps({"type": "object", "required": ["license"]}))
     assert validate_record({"license": "CC-BY-4.0"}, schema) == []
     assert validate_record({}, schema) == ["<root>: 'license' is a required property"]
+
+
+def test_z_dimension_is_a_spatial_axis() -> None:
+    """Datacube has no `z` type; the standard says a vertical axis is spatial."""
+    record = _record(
+        dimensions=[{"name": "depth", "type": "z", "values": [0, 10], "unit": "m"}],
+        data=[_zarr()],
+    )
+    depth = get_schema("stac").encode(record)["cube:dimensions"]["depth"]
+    assert depth == {"type": "spatial", "axis": "z", "values": [0, 10], "unit": "m"}

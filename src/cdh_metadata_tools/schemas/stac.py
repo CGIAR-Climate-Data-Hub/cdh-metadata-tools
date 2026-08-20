@@ -944,7 +944,11 @@ def _cube_dimensions(record: CDHRecord) -> dict[str, Dimension]:
         name = d.get("name")
         if not name:
             continue
-        dim_type = d.get("type")
+        dim_type, axis = d.get("type"), None
+        # the standard serializes a vertical axis as datacube's spatial/z, not
+        # as a type of its own - datacube has no "z" type
+        if dim_type == "z":
+            dim_type, axis = "spatial", "z"
         values = d.get("values")
         if dim_type == "temporal" and values:
             values = [str(value) for value in values]
@@ -952,11 +956,13 @@ def _cube_dimensions(record: CDHRecord) -> dict[str, Dimension]:
             compact(
                 {
                     "type": dim_type,
+                    "axis": axis,
                     "description": d.get("description"),
                     "extent": _temporal_extent(record, values or [])
                     if dim_type == "temporal"
                     else None,
                     "values": values,
+                    "unit": d.get("unit"),
                     "reference_system": d.get("reference_system"),
                     "step": d.get("step"),
                 }
