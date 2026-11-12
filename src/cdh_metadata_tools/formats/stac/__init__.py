@@ -10,6 +10,7 @@ from pystac.utils import datetime_to_str
 
 from .common import (
     ITEM_KINDS,
+    add_alternates,
     add_file_size,
     bboxes,
     cdh_extension,
@@ -100,14 +101,9 @@ def to_collection(record: dict) -> pystac.Collection:
     for entry in data:
         _add_indexes(collection, record, entry)
         if kind(entry) == "asset":
-            asset = _asset(entry)
-            collection.add_asset(entry["name"], asset)
-            add_file_size(asset, entry)
-            describe(asset, record, entry)
+            describe(_add_asset(collection, entry), record, entry)
     for entry in record.get("additional_assets", []):
-        asset = _asset(entry)
-        collection.add_asset(entry["name"], asset)
-        add_file_size(asset, entry)
+        _add_asset(collection, entry)
 
     # An entry published as Items (items.py) is described once, as the asset its Items share
     shared = {entry["name"]: entry for entry in data if kind(entry) in ITEM_KINDS}
@@ -128,14 +124,19 @@ def to_collection(record: dict) -> pystac.Collection:
     return collection
 
 
-def _asset(entry: dict) -> pystac.Asset:
-    return pystac.Asset(
+def _add_asset(collection: pystac.Collection, entry: dict) -> pystac.Asset:
+    """Add a data or additional entry as a Collection asset (mapping 5.1)."""
+    asset = pystac.Asset(
         href=entry["locations"][0]["url"],
         title=entry.get("title"),
         description=entry.get("description"),
         media_type=entry.get("media_type"),
         roles=entry.get("roles", ["data"]),
     )
+    collection.add_asset(entry["name"], asset)
+    add_file_size(asset, entry)
+    add_alternates(asset, entry["locations"])
+    return asset
 
 
 def _publications(record: dict) -> list[dict]:
@@ -191,8 +192,7 @@ def _add_indexes(collection: pystac.Collection, record: dict, entry: dict) -> No
             name += f"-{number}"
 
         if "href_template" not in index:
-            asset = _index_asset(index)
-            collection.add_asset(name, asset)
+            asset = _add_index(collection, name, index)
             # An index that opens the whole entry as one dataset carries its description
             if index["format"] != "cdh-inventory":
                 describe(asset, record, entry)
@@ -206,16 +206,21 @@ def _add_indexes(collection: pystac.Collection, record: dict, entry: dict) -> No
             )
             continue
         for file in files:
-            collection.add_asset(f"{name}-{file.key}", _index_asset(index, file.href))
+            _add_index(collection, f"{name}-{file.key}", index, file.href)
 
 
-def _index_asset(index: dict, path: str = "") -> pystac.Asset:
-    return pystac.Asset(
+def _add_index(
+    collection: pystac.Collection, name: str, index: dict, path: str = ""
+) -> pystac.Asset:
+    asset = pystac.Asset(
         href=index["locations"][0]["url"] + path,
         title=index.get("title") or index["format"],
         media_type=index.get("media_type"),
         roles=["file_index"],
     )
+    collection.add_asset(name, asset)
+    add_alternates(asset, index["locations"], path)
+    return asset
 
 
 def _providers(record: dict) -> list[pystac.Provider]:

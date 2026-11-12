@@ -17,6 +17,7 @@ from pystac.extensions.projection import ProjectionExtension
 from cdh_metadata_tools.validation import FetchError
 
 from .common import (
+    add_alternates,
     add_file_size,
     cdh_extension,
     footprint,
@@ -196,9 +197,12 @@ def _item(
         if position and len(files) > 1:
             asset.extra_fields["cgiar-cdh:partition"] = position
         item.add_asset(entry["name"] if time_axis else file.key, asset)
-        # On a templated entry `file_size` is the size of one file (standard.md 5.7)
+        # An inventory lists its own hrefs. Any other file sits under each location,
+        # and `file_size` is the size of one file (standard.md 5.7)
         if kind(entry) != "inventory":
             add_file_size(asset, entry)
+            path = file.href.removeprefix(entry["locations"][0]["url"])
+            add_alternates(asset, entry["locations"], path)
         add_bands(asset, record, entry, file.coords.get("variable"))
     return item
 

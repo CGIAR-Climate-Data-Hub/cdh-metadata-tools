@@ -275,6 +275,32 @@ def test_additional_links_with_a_url_are_carried():
     ]
 
 
+def test_other_locations_become_alternates(tmp_path):
+    def mirrored(entry):
+        url = entry["locations"][0]["url"]
+        mirrors = [
+            {"url": url.replace("https://example.org", "s3://bucket"), "title": "S3"},
+            {"url": url.replace("https://example.org", "gs://bucket")},
+        ]
+        return entry | {"locations": entry["locations"] + mirrors}
+
+    record = RECORD | {"data": [mirrored(entry) for entry in RECORD["data"]]}
+    out = convert(record)
+    assert any("alternate-assets" in uri for uri in out["stac_extensions"])
+    assert out["assets"]["store"]["alternate"] == {
+        "s3": {"href": "s3://bucket/a.zarr", "title": "S3"},
+        "alt-2": {"href": "gs://bucket/a.zarr"},
+    }
+    # Each file of a templated entry sits at the same path under every location
+    maps = items_of(record, tmp_path)["demo-maps"]
+    assert any("alternate-assets" in uri for uri in maps["stac_extensions"])
+    assert maps["assets"]["rice-yield"]["alternate"]["s3"] == {
+        "href": "s3://bucket/m/rice_yield.tif",
+        "title": "S3",
+    }
+    assert "alternate" not in convert(RECORD)["assets"]["store"]
+
+
 def test_open_ended_period():
     out = convert(RECORD | {"temporal": {"start_date": "2024-02", "end_date": None}})
     assert out["extent"]["temporal"]["interval"] == [["2024-02-01T00:00:00Z", None]]

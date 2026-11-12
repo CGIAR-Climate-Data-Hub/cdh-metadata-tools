@@ -179,6 +179,8 @@ Implemented so far:
 - Projection: `spatial.crs` -> `proj:code` on data assets and Items, when it
   is an authority code such as `EPSG:4326`.
 - File: `file_size` -> `file:size` in whole bytes (units are powers of 1000).
+- Alternate Assets: every location after the first -> an `alternate` href,
+  keyed by its title. Each file of a templated entry gets one per location.
 - Bands: on raster files, variable `data_type`, `nodata` and `unit` -> the
   STAC 1.1 band fields. A file of one variable states them on the asset; a
   file of several gets a `bands` list.

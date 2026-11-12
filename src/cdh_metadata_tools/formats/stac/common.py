@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pystac
+from pystac.extensions.base import ExtensionManagementMixin
 from pystac.extensions.file import FileExtension
 
 from cdh_metadata_tools.validation import SPEC_URL
@@ -43,6 +44,34 @@ def get(record: dict, path: str):
     for key in path.split("."):
         value = value.get(key) if isinstance(value, dict) else None
     return value
+
+
+class AlternateAssets(ExtensionManagementMixin[pystac.Item | pystac.Collection]):
+    """Declares the Alternate Assets extension, which pystac does not ship."""
+
+    @classmethod
+    def get_schema_uri(cls) -> str:
+        return "https://stac-extensions.github.io/alternate-assets/v1.2.0/schema.json"
+
+
+def add_alternates(asset: pystac.Asset, locations: list[dict], path: str = "") -> None:
+    """Add the locations after the first as alternate hrefs (mapping-stac.md 5.1).
+
+    `path` is appended to each, for one file of a templated entry.
+    `asset` must already belong to its Collection or Item.
+    """
+    alternate = {}
+    for number, location in enumerate(locations[1:], start=1):
+        # Keyed by the location's title: "S3" gives `s3`. A repeated title gets its number
+        key = location.get("title", f"alt-{number}").lower()
+        if key in alternate:
+            key = f"{key}-{number}"
+        alternate[key] = {"href": location["url"] + path}
+        if "title" in location:
+            alternate[key]["title"] = location["title"]
+    if alternate:
+        asset.extra_fields["alternate"] = alternate
+        AlternateAssets.ensure_owner_has_extension(asset, add_if_missing=True)
 
 
 def add_file_size(asset: pystac.Asset, entry: dict) -> None:
