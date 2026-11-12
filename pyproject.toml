@@ -25,4 +25,6 @@ build-backend = "uv_build"
 dev = [
     "prek>=0.4.5",
     "pytest>=9.1.0",
+    "ruff>=0.17.5",
+    "ty>=0.0.101",
 ]
