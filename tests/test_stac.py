@@ -188,6 +188,41 @@ def test_raster_files_carry_band_fields(tmp_path):
     assert "bands" not in convert(RECORD)["assets"]["store"]
 
 
+def test_integer_categories_become_classes(tmp_path):
+    cover = {
+        "name": "cover",
+        "data_type": "uint8",
+        "categories": [
+            {"value": 10, "label": "Tree cover", "description": "Trees"},
+            {"value": 95, "label": "Mangroves (côtier)"},
+        ],
+    }
+    structure = {"name": "land", "dimensions": [GRID], "variables": [cover]}
+    entry = {
+        "name": "map",
+        "structures": ["land"],
+        "media_type": "image/tiff",
+        "locations": [{"url": "https://example.org/cover.tif"}],
+    }
+    out = convert(RECORD | {"structures": [structure], "data": [entry]})
+    assert any("classification" in uri for uri in out["stac_extensions"])
+    assert out["assets"]["map"]["classification:classes"] == [
+        {
+            "value": 10,
+            "name": "Tree_cover",
+            "title": "Tree cover",
+            "description": "Trees",
+        },
+        {"value": 95, "name": "Mangroves_cotier", "title": "Mangroves (côtier)"},
+    ]
+    # String codes are not pixel classes
+    text = cover | {"categories": [{"value": "a", "label": "A"}]}
+    out = convert(
+        RECORD | {"structures": [structure | {"variables": [text]}], "data": [entry]}
+    )
+    assert "classification:classes" not in out["assets"]["map"]
+
+
 def test_open_ended_period():
     out = convert(RECORD | {"temporal": {"start_date": "2024-02", "end_date": None}})
     assert out["extent"]["temporal"]["interval"] == [["2024-02-01T00:00:00Z", None]]

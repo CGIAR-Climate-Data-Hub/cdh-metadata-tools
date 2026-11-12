@@ -1,8 +1,11 @@
 """What a data entry holds, as datacube, table, projection and band fields (mapping-stac.md 4.3, 4.4)."""
 
 import math
+import re
+import unicodedata
 
 import pystac
+from pystac.extensions.classification import ClassificationExtension
 from pystac.extensions.datacube import DatacubeExtension, Dimension, Variable
 from pystac.extensions.projection import ProjectionExtension
 from pystac.extensions.table import Column, TableExtension
@@ -164,7 +167,7 @@ def add_bands(
     `held` names the variables this file holds, when the entry's files are split on them.
     One variable describes the whole file, so its fields sit on the asset: the file may
     hold many bands of it, one per crop say, and a `bands` list would claim a count.
-    Several variables are one band each.
+    Several variables are one band each. Integer categories go wherever the variable does.
     """
     if not (asset.media_type or "").startswith("image/"):
         return
@@ -176,9 +179,29 @@ def add_bands(
     }
     if len(variables) == 1:
         (variable,) = variables.values()
-        asset.extra_fields.update(_physical(variable))
+        asset.extra_fields.update(_physical(variable) | _classes(variable))
     elif variables:
         asset.extra_fields["bands"] = [
-            _pick(variable, "name", "description") | _physical(variable)
+            _pick(variable, "name", "description")
+            | _physical(variable)
+            | _classes(variable)
             for variable in variables.values()
         ]
+    if any(map(_classes, variables.values())):
+        ClassificationExtension.ensure_owner_has_extension(asset, add_if_missing=True)
+
+
+def _classes(variable: dict) -> dict:
+    """Integer `categories` as classification classes. Other codes stay in a sidecar."""
+    categories = variable.get("categories", [])
+    if not categories or not all(isinstance(c["value"], int) for c in categories):
+        return {}
+    classes = []
+    for category in categories:
+        # The class name is the label cut down to ASCII letters, digits, `_` and `-`
+        label = unicodedata.normalize("NFKD", category["label"])
+        name = re.sub(r"[^0-9A-Za-z_-]+", "_", label.encode("ascii", "ignore").decode())
+        name = name.strip("_") or str(category["value"])
+        named = {"value": category["value"], "name": name, "title": category["label"]}
+        classes.append(named | _pick(category, "description"))
+    return {"classification:classes": classes}
