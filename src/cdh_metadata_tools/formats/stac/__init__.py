@@ -257,6 +257,10 @@ def _add_index(
     )
     collection.add_asset(name, asset)
     add_alternates(asset, index["locations"], path)
+    if index["format"] == "stac-geoparquet":
+        # The file holds Items, so a STAC client is pointed at it as it would be at an API
+        media_type = index.get("media_type", "application/vnd.apache.parquet")
+        collection.add_link(pystac.Link("items", asset.href, media_type, asset.title))
     return asset
 
 

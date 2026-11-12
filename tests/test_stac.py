@@ -552,6 +552,34 @@ def test_inventory_rows_become_items(tmp_path):
     assert list(to_collection(record).assets) == ["days-cdh-inventory"]
 
 
+def test_templated_index_gives_one_asset_per_slice():
+    index = {
+        "format": "stac-geoparquet",
+        "href_template": "{crop}.parquet",
+        "media_type": "application/vnd.apache.parquet",
+        "locations": [{"url": "https://example.org/idx/"}],
+    }
+    entry = {"name": "tiles", "structures": ["crops"], "file_index": [index]}
+    assets = convert(RECORD | {"data": [entry]})["assets"]
+    assert list(assets) == ["tiles-stac-geoparquet-maiz", "tiles-stac-geoparquet-rice"]
+    rice = assets["tiles-stac-geoparquet-rice"]
+    assert rice["href"] == "https://example.org/idx/rice.parquet"
+    # A STAC GeoParquet file holds Items, so each one is also an `items` link
+    out = convert(RECORD | {"data": [entry]})
+    assert [link for link in out["links"] if link["rel"] == "items"] == [
+        {
+            "rel": "items",
+            "href": f"https://example.org/idx/{crop}.parquet",
+            "type": "application/vnd.apache.parquet",
+            "title": "stac-geoparquet",
+        }
+        for crop in ("maiz", "rice")
+    ]
+    vrt = index | {"format": "vrt"}
+    out = convert(RECORD | {"data": [entry | {"file_index": [vrt]}]})
+    assert "items" not in [link["rel"] for link in out["links"]]
+
+
 def test_unreadable_inventory(tmp_path, monkeypatch, caplog):
     # A missing file beside the record is the record's fault: the entry is skipped
     assert to_items(inventory_record("./missing.csv"), tmp_path) == []
