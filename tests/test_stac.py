@@ -169,6 +169,25 @@ def test_file_size_is_whole_bytes(tmp_path):
     assert maps_item["assets"]["rice-yield"]["file:size"] == 5000
 
 
+def test_raster_files_carry_band_fields(tmp_path):
+    tiff = {"media_type": "image/tiff; application=geotiff"}
+    store, days, maps = RECORD["data"]
+    record = RECORD | {
+        "data": [store | tiff | {"structures": ["crops"]}, days | tiff, maps | tiff]
+    }
+    # A file holding one variable states its fields on the asset
+    day = items_of(record, tmp_path)["demo-days-2020-12-31-rain"]["assets"]["days"]
+    assert (day["unit"], day["data_type"], day["nodata"]) == ("mm", "float32", "nan")
+    assert "bands" not in day
+    # A file holding several variables has one band each
+    assert convert(record)["assets"]["store"]["bands"] == [
+        {"name": "area"},
+        {"name": "yield", "description": "Crop yield"},
+    ]
+    # Only rasters: a Zarr store states the same in cube:variables
+    assert "bands" not in convert(RECORD)["assets"]["store"]
+
+
 def test_open_ended_period():
     out = convert(RECORD | {"temporal": {"start_date": "2024-02", "end_date": None}})
     assert out["extent"]["temporal"]["interval"] == [["2024-02-01T00:00:00Z", None]]

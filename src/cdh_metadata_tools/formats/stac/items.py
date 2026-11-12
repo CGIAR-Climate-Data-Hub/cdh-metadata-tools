@@ -26,6 +26,7 @@ from .common import (
     period,
     proj_code,
 )
+from .structures import add_bands
 from .template import File, expand, structures_of
 
 log = logging.getLogger(__name__)
@@ -198,6 +199,7 @@ def _item(
         # On a templated entry `file_size` is the size of one file (standard.md 5.7)
         if kind(entry) != "inventory":
             add_file_size(asset, entry)
+        add_bands(asset, record, entry, file.coords.get("variable"))
     return item
 
 

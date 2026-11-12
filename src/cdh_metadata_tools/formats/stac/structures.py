@@ -1,4 +1,4 @@
-"""A data entry's structures as datacube or table extension fields (mapping-stac.md 4.3, 4.4)."""
+"""What a data entry holds, as datacube, table, projection and band fields (mapping-stac.md 4.3, 4.4)."""
 
 import math
 
@@ -37,7 +37,7 @@ def describe(
 
     An entry holding any structure with a gridded x/y axis is a datacube, and all its
     structures go there. Otherwise it is a table. Nothing is added when it has no structures.
-    Every entry also gets the record's `proj:code`.
+    Every entry also gets the record's `proj:code`, and a raster file its band fields.
     `target` must already belong to its Collection, so pystac can declare the extension there.
     """
     structures = structures_of(record, entry)
@@ -50,6 +50,8 @@ def describe(
         _table(target, structures)
     if code := proj_code(record):
         ProjectionExtension.ext(target, add_if_missing=True).code = code
+    if isinstance(target, pystac.Asset):
+        add_bands(target, record, entry)
 
 
 def _cube(target, structures: list[dict], record: dict, box: list[float]) -> None:
@@ -136,15 +138,47 @@ def _dimension(dimension: dict, record: dict, box: list[float]) -> dict[str, dic
 
 
 def _variable(variable: dict, dimensions: list[str]) -> dict:
-    member = {"dimensions": dimensions, "type": "data"} | _pick(
-        variable, "description", "unit"
-    )
+    member = {"dimensions": dimensions, "type": "data"}
+    return member | _pick(variable, "description") | _physical(variable)
+
+
+def _physical(variable: dict) -> dict:
+    """A variable's unit, numeric type and fill value, as datacube and STAC bands spell them."""
+    fields = _pick(variable, "unit")
     if variable.get("data_type") in NUMERIC_TYPES:
-        member["data_type"] = variable["data_type"]
+        fields["data_type"] = variable["data_type"]
     if "nodata" in variable:
         nodata = variable["nodata"]
-        # JSON has no NaN or infinity, so the extension spells them as strings
+        # JSON has no NaN or infinity, so STAC spells them as strings
         if isinstance(nodata, str) or not math.isfinite(nodata):
             nodata = str(nodata).lower()
-        member["nodata"] = nodata
-    return member
+        fields["nodata"] = nodata
+    return fields
+
+
+def add_bands(
+    asset: pystac.Asset, record: dict, entry: dict, held: list | None = None
+) -> None:
+    """Describe a raster file with the STAC 1.1 band fields (mapping-stac.md 4.4).
+
+    `held` names the variables this file holds, when the entry's files are split on them.
+    One variable describes the whole file, so its fields sit on the asset: the file may
+    hold many bands of it, one per crop say, and a `bands` list would claim a count.
+    Several variables are one band each.
+    """
+    if not (asset.media_type or "").startswith("image/"):
+        return
+    variables = {
+        variable["name"]: variable
+        for structure in structures_of(record, entry)
+        for variable in structure.get("variables", [])
+        if held is None or variable["name"] in held
+    }
+    if len(variables) == 1:
+        (variable,) = variables.values()
+        asset.extra_fields.update(_physical(variable))
+    elif variables:
+        asset.extra_fields["bands"] = [
+            _pick(variable, "name", "description") | _physical(variable)
+            for variable in variables.values()
+        ]
