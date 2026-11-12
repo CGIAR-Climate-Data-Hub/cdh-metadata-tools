@@ -306,7 +306,7 @@ class STACOutputSchema(BaseOutputSchema):
         return links
 
 
-# --- shared helpers (also reused by the OGC Records encoder) -------------
+# --- shared helpers -----------------------------------------------------
 def _keyword_term(kw: Any) -> str:
     if isinstance(kw, dict):
         return kw.get("term", "")
@@ -385,8 +385,7 @@ def _describedby_links(record: CDHRecord) -> list[dict[str, Any]]:
 
     Long class lists (and other describing sidecars) are carried as
     ``additional_assets`` with ``describedby`` in their roles; each yields a
-    ``rel=describedby`` link so the description is followable. This is also how
-    the OGC Records encoding surfaces ``classes[]`` (crosswalk).
+    ``rel=describedby`` link so the description is followable.
     """
     links: list[dict[str, Any]] = []
     for a in record.additional_assets:

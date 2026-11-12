@@ -1,6 +1,6 @@
 # Roadmap / suggested issues
 
-The STAC and OGC API - Records encoders cover the core crosswalk plus the
+The STAC encoder covers the core crosswalk plus the
 Datacube, Classification, Raster, Projection, Processing, Themes, Climate and
 Scientific extensions. STAC output validates against the official schemas
 (`test_pystac_schema_validation` passes with network). The items below are the
@@ -26,17 +26,16 @@ dimensions. Today the full list is emitted as `cgiar-cdh:spatial_resolution`
 only; the lat/lon grid dimensions themselves are not synthesized because they
 are not authored in `dimensions[]`.
 
-## 3. OGC Records: `dct:spatial` and `dcat:inSeries`
+## 3. OGC API - Records output (dropped for now)
 
-Per the crosswalk, `spatial.geography[]` -> `properties["dct:spatial"]` (place
-IRIs, GeoDCAT) and `series` -> `properties["dcat:inSeries"]` (DCAT 3 dataset
-series). Neither is emitted yet.
+The encoder was removed because nothing consumes it yet. It is in the git
+history (`schemas/records.py`) if a consumer turns up.
 
 ## 4. DataPackage output schema (deferred, scope-dependent)
 
 Tabular uploads to the hub should also emit a Frictionless Data Package. This
 needs the `frictionless` dependency and a mapping (the standard's crosswalk
-currently only covers STAC and OGC). Blocked on a scope decision with the team.
+does not cover it yet). Blocked on a scope decision with the team.
 Scaffolding: a `DataPackageOutputSchema` in `schemas/datapackage.py` registered
 in `schemas/__init__.py`.
 

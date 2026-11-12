@@ -1,7 +1,7 @@
 # CDH Metadata Python Package
 
 A toolkit to convert from the CDH Metadata Authoring format to common community
-formats (i.e. STAC and OGC Records).
+formats (STAC for now).
 
 Inspired by the [pygeometa package](https://geopython.github.io/pygeometa/).
 
@@ -11,7 +11,7 @@ Inspired by the [pygeometa package](https://geopython.github.io/pygeometa/).
 authoring YAML  ──read_mcf──▶  dict  ──CDHRecord.from_mcf──▶  typed model
                                                                    │
                                           BaseOutputSchema.write() ▼
-                                             STAC / OGC Records JSON
+                                                           STAC JSON
 ```
 
 An authoring document (see `templates/full-standard.yaml` in
@@ -27,7 +27,6 @@ uv run metadata-tools schemas             # list output formats
 uv run metadata-tools info      examples/example-dataset.yaml
 uv run metadata-tools validate  examples/example-dataset.yaml
 uv run metadata-tools generate  examples/example-dataset.yaml --schema stac
-uv run metadata-tools generate  examples/example-dataset.yaml --schema ogc-records --output rec.json
 ```
 
 As a library:
@@ -53,7 +52,6 @@ src/cdh_metadata_tools/
   schemas/
     base.py         # BaseOutputSchema ABC + geometry/themes/date helpers
     stac.py         # STAC Collection encoder (+ Item expansion)
-    records.py      # OGC API - Records encoder
     __init__.py     # SCHEMAS registry
 examples/           # sample record
 tests/              # pytest (+ tests/data/mapspam2020.yaml real fixture)
@@ -68,7 +66,7 @@ See [`ROADMAP.md`](ROADMAP.md) for remaining work written up as suggested issues
 
 DataPackage (Frictionless) is stubbed in the registry pending scope
 confirmation; it will need the `frictionless` dependency (`uv add frictionless`)
-and a mapping (the standard's crosswalk currently only covers STAC and OGC).
+and a mapping (the standard's crosswalk does not cover it yet).
 
 ## Status
 
@@ -90,7 +88,7 @@ MVP. STAC output validates against the official STAC schemas
   defaulting to `[]` when unauthored).
 - Classification: `classes[]` -> `classification:classes` on the relevant
   `cube:variables` entry; a `describedby` sidecar asset yields a
-  `rel=describedby` link (also how OGC Records surfaces classes).
+  `rel=describedby` link.
 - Raster: variable `data_type` (numpy-style) and asset `nodata` -> Raster
   Extension `raster:bands` on raster assets (NOT inside `cube:variables`).
 - File: human sizes like `"500 MB"` are converted to integer bytes (decimal);
@@ -103,7 +101,6 @@ MVP. STAC output validates against the official STAC schemas
   `derived_from` -> `rel=derived_from`; subsequent steps -> asset-level
   `processing:*`.
 - Climate: `climate.*` -> `cgiar-cdh:*` (collection-level) / `summaries`.
-- OGC API - Records: core + contacts + themes + processing + `cgiar-cdh:*`.
 
 Still `TODO(crosswalk)` in the encoders: Table extension for tabular data,
-`spatial.resolution` -> cube grid `step`, `dct:spatial`, and `dcat:inSeries`.
+and `spatial.resolution` -> cube grid `step`.

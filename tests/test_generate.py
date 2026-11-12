@@ -90,12 +90,6 @@ def test_stac_classification(record: CDHRecord) -> None:
     assert any(link["rel"] == "describedby" for link in col["links"])
 
 
-def test_ogc_classification_via_link(record: CDHRecord) -> None:
-    # OGC Records surfaces classes as a describedby link, not inline
-    rec = get_schema("ogc-records").encode(record)
-    assert any(link["rel"] == "describedby" for link in rec["links"])
-
-
 # -- STAC: real MapSPAM record -------------------------------------------
 def test_mapspam_collection(mapspam: CDHRecord) -> None:
     col = get_schema("stac").encode(mapspam)
@@ -125,7 +119,6 @@ def test_mapspam_item_expansion(mapspam: CDHRecord) -> None:
     assert band["nodata"] == -9999
 
 
-# -- OGC API - Records ---------------------------------------------------
 def test_mapspam_projection_and_processing(mapspam: CDHRecord) -> None:
     col = get_schema("stac").encode(mapspam)
     exts = col["stac_extensions"]
@@ -151,19 +144,12 @@ def test_mapspam_projection_and_processing(mapspam: CDHRecord) -> None:
     assert "processing:lineage" in col["assets"]["zarr"]
 
 
-def test_ogc_processing(mapspam: CDHRecord) -> None:
-    rec = get_schema("ogc-records").encode(mapspam)
-    assert "cgiar-cdh:processing" in rec["properties"]
-    assert any(link["rel"] == "processing-expression" for link in rec["links"])
-
-
 def test_report_and_warnings(mapspam: CDHRecord) -> None:
     from cdh_metadata_tools.report import build_report, format_report
 
     rep = build_report(mapspam)
     assert rep["identity"]["id"] == "spam2020"
     assert rep["outputs"]["stac_items"] == 12
-    assert rep["outputs"]["primary"] == "stac"
     assert rep["warnings"] == []  # MapSPAM is complete
     assert "STAC items" in format_report(rep)
 
@@ -172,17 +158,6 @@ def test_report_and_warnings(mapspam: CDHRecord) -> None:
     warns = build_report(bare)["warnings"]
     assert any("license" in w for w in warns)
     assert any("licensor" in w for w in warns)
-
-
-def test_ogc_records_core_mapping(record: CDHRecord) -> None:
-    rec = get_schema("ogc-records").encode(record)
-    props = rec["properties"]
-    assert props["type"] == "dataset"
-    assert props["time"]["interval"] == ["2021-01-01T00:00:00Z", "2040-12-31T23:59:59Z"]
-    assert props["contacts"][0]["organization"].startswith("Alliance")
-    assert any(link["rel"] == "enclosure" for link in rec["links"])
-    assert props["cgiar-cdh:mip_era"] == "CMIP6"
-    assert any(t["scheme"].endswith("domain.json") for t in props["themes"])
 
 
 def test_datetimes_are_rfc3339(mapspam: CDHRecord) -> None:

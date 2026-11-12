@@ -136,8 +136,7 @@ class CDHRecord(_Base):
     def is_geospatial(self) -> bool:
         """A record routes to STAC when it carries a spatial extent.
 
-        Per the crosswalk, spatial fields are ``N/A`` for OGC Records and the
-        presence of ``spatial.bbox`` is what routes a record to STAC.
+        Per the crosswalk, the presence of ``spatial.bbox`` is what routes a record to STAC.
         """
         return bool(self.spatial and self.spatial.bbox)
 

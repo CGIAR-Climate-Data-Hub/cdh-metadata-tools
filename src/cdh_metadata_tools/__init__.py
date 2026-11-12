@@ -1,7 +1,7 @@
 """CDH Metadata Tools.
 
 Convert records written in the CDH Metadata Authoring format (YAML) into
-community catalog formats (STAC, OGC API - Records, ...).
+community catalog formats (STAC, ...).
 
 Design mirrors pygeometa: a lenient authoring document is parsed into a typed
 internal model, then handed to a pluggable *output schema* that knows how to

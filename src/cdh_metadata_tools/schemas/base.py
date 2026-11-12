@@ -69,7 +69,7 @@ COMMODITY_SCHEME = f"{_VOCAB_BASE}/commodity.json"
 
 
 def build_themes(record: CDHRecord) -> list[dict[str, Any]]:
-    """Themes model shared by STAC (Themes ext) and OGC Records.
+    """Themes model for the STAC Themes extension.
 
     Per the crosswalk, ``themes`` is *encoder output only*: it is generated
     from ``cdh.domain``, ``commodities`` and linked-keyword entries

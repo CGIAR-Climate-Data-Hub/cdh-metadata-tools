@@ -49,7 +49,6 @@ def build_report(record: CDHRecord) -> dict[str, Any]:
         },
         "outputs": {
             "schemas": sorted(SCHEMAS),
-            "primary": "stac" if record.is_geospatial else "ogc-records",
             "stac_extensions": ext_names,
             "stac_assets": len(stac._assets(record)),
             "stac_items": len(stac.encode_items(record)),
@@ -113,7 +112,6 @@ def format_report(report: dict[str, Any]) -> str:
         f"classified    {', '.join(n for n in content['classified_variables'] if n) or '(none)'}",
         f"processing    {', '.join(n for n in content['processing_steps'] if n) or '(none)'}",
         "",
-        f"primary       {out['primary']}",
         f"schemas       {', '.join(out['schemas'])}",
         f"STAC assets   {out['stac_assets']}",
         f"STAC items    {out['stac_items']}  (from href_template)",

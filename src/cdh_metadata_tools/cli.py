@@ -23,7 +23,7 @@ from cdh_metadata_tools.validation import validate_record
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="metadata-tools",
-        description="Convert CDH authoring metadata to STAC / OGC API - Records.",
+        description="Convert CDH authoring metadata to STAC.",
     )
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
