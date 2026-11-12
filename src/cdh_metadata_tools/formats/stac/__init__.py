@@ -139,7 +139,7 @@ def to_collection(record: dict) -> pystac.Collection:
     if shared:
         definitions: dict[str, pystac.ItemAssetDefinition | dict[str, Any]] = {
             name: pystac.ItemAssetDefinition.create(
-                title=entry.get("title"),
+                title=name,
                 description=entry.get("description"),
                 media_type=entry.get("media_type"),
                 roles=["data"],
@@ -158,7 +158,8 @@ def _add_asset(collection: pystac.Collection, entry: dict) -> pystac.Asset:
     """Add a data or additional entry as a Collection asset (mapping 5.1)."""
     asset = pystac.Asset(
         href=entry["locations"][0]["url"],
-        title=entry.get("title"),
+        # An entry has no title of its own. Its name is the label its author chose
+        title=entry["name"],
         description=entry.get("description"),
         media_type=entry.get("media_type"),
         roles=entry.get("roles", ["data"]),

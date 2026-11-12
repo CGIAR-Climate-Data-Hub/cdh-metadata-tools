@@ -88,6 +88,9 @@ def test_collection():
     assert out["sci:doi"] == "10.1234/demo"
     assert [p["name"] for p in out["providers"]] == ["Org"]
     assert list(out["assets"]) == ["store"]
+    # An asset is titled with its entry's name
+    assert out["assets"]["store"]["title"] == "store"
+    assert out["item_assets"]["days"]["title"] == "days"
 
 
 def test_contacts_of_one_organization_are_one_provider():
