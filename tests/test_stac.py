@@ -1,0 +1,400 @@
+import json
+
+import pytest
+import yaml
+
+from cdh_metadata_tools.formats import convert
+from cdh_metadata_tools.formats.stac import to_collection
+from cdh_metadata_tools.formats.stac.catalog import build
+from cdh_metadata_tools.formats.stac.items import to_items
+from cdh_metadata_tools.formats.stac.template import axis_values, expand
+from cdh_metadata_tools.validation import FetchError
+
+DAILY: dict = {
+    "name": "time",
+    "type": "temporal",
+    "extent": ["2020-12-30", "2021-01-02"],
+    "step": "P1D",
+}
+GRID: dict = {"name": "cell", "type": "xy", "step": 0.5, "unit": "degree"}
+RAIN: dict = {
+    "name": "rain",
+    "unit": "mm",
+    "data_type": "float32",
+    "nodata": float("nan"),
+}
+CROP: dict = {
+    "name": "crop",
+    "type": "crop",
+    "values": ["maiz", "rice"],
+    "data_type": "string",
+}
+
+RECORD: dict = {
+    "cdh_schema_version": "v0.5.0",
+    "id": "demo",
+    "title": "Demo",
+    "description": "A demo record",
+    "license": "CC-BY-4.0",
+    "access": "public",
+    "doi": "10.1234/demo",
+    "contact": [
+        {"organization": "Org", "roles": ["licensor", "producer"]},
+        {"name": "A Person", "roles": ["maintainer"]},
+    ],
+    "spatial": {"bbox": [-10, -5, 10, 5], "geography": ["africa"]},
+    "temporal": {"start_date": "2020-02", "end_date": "2021"},
+    "structures": [
+        {"name": "daily", "dimensions": [GRID, DAILY], "variables": [RAIN]},
+        {
+            "name": "crops",
+            "dimensions": [CROP],
+            "variables": [
+                {"name": "area"},
+                {"name": "yield", "description": "Crop yield"},
+            ],
+        },
+    ],
+    "data": [
+        {"name": "store", "locations": [{"url": "https://example.org/a.zarr"}]},
+        {
+            "name": "days",
+            "structures": ["daily"],
+            "locations": [{"url": "https://example.org/d/"}],
+            "href_template": "{time:%Y}/{variable}.{time:%Y.%m.%d}.tif",
+        },
+        {
+            "name": "maps",
+            "structures": ["crops"],
+            "locations": [{"url": "https://example.org/m/"}],
+            "href_template": "{crop}_{variable}.tif",
+            "spatial": {"bbox": [0, 0, 5, 5], "geography": ["kenya"]},
+        },
+    ],
+}
+
+
+def items_of(record, tmp_path):
+    return {item.id: item.to_dict() for item in to_items(record, tmp_path)}
+
+
+def test_collection():
+    out = convert(RECORD)
+    assert out["extent"]["spatial"]["bbox"] == [[-10, -5, 10, 5]]
+    assert out["extent"]["temporal"]["interval"] == [
+        ["2020-02-01T00:00:00Z", "2021-12-31T23:59:59Z"]
+    ]
+    assert out["cgiar-cdh:geography"] == ["africa"]
+    assert out["sci:doi"] == "10.1234/demo"
+    assert [p["name"] for p in out["providers"]] == ["Org"]
+    assert list(out["assets"]) == ["store"]
+
+
+def test_datacube_fields_describe_grids_only():
+    out = convert(RECORD)
+    days = out["item_assets"]["days"]
+    assert list(days["cube:dimensions"]) == ["x", "y", "time"]
+    assert days["cube:dimensions"]["x"] == {
+        "type": "spatial",
+        "axis": "x",
+        "extent": [-10, 10],
+        "step": 0.5,
+        "unit": "degree",
+    }
+    assert days["cube:dimensions"]["time"]["extent"] == [
+        "2020-12-30T00:00:00Z",
+        "2021-01-02T23:59:59Z",
+    ]
+    assert days["cube:variables"]["rain"] == {
+        "dimensions": ["x", "y", "time"],
+        "type": "data",
+        "unit": "mm",
+        "data_type": "float32",
+        "nodata": "nan",
+    }
+    # `store` holds both structures. One is gridded, so both are described as a datacube
+    assert list(out["assets"]["store"]["cube:variables"]) == ["rain", "area", "yield"]
+
+
+def test_table_fields_describe_entries_without_a_grid():
+    structure = RECORD["structures"][1] | {"geometry_column": "geom"}
+    maps = convert(RECORD | {"structures": [RECORD["structures"][0], structure]})[
+        "item_assets"
+    ]["maps"]
+    assert "cube:dimensions" not in maps
+    assert maps["table:columns"] == [
+        {"name": "crop", "type": "string"},
+        {"name": "area"},
+        {"name": "yield", "description": "Crop yield"},
+    ]
+    assert maps["table:primary_geometry"] == "geom"
+
+
+def test_open_ended_period():
+    out = convert(RECORD | {"temporal": {"start_date": "2024-02", "end_date": None}})
+    assert out["extent"]["temporal"]["interval"] == [["2024-02-01T00:00:00Z", None]]
+
+
+def test_no_bbox_is_rejected():
+    with pytest.raises(ValueError, match="no spatial.bbox"):
+        convert(RECORD | {"spatial": {"geography": ["world"]}})
+
+
+def test_axis_values_from_extent_and_step():
+    assert axis_values(DAILY) == [
+        "2020-12-30",
+        "2020-12-31",
+        "2021-01-01",
+        "2021-01-02",
+    ]
+    monthly = {
+        "name": "t",
+        "type": "temporal",
+        "extent": ["2020-11", "2021-02"],
+        "step": "P1M",
+    }
+    assert axis_values(monthly) == ["2020-11", "2020-12", "2021-01", "2021-02"]
+    decades = {
+        "name": "t",
+        "type": "temporal",
+        "extent": ["1990", "2010"],
+        "step": "P10Y",
+    }
+    assert axis_values(decades) == ["1990", "2000", "2010"]
+
+
+def test_coarse_date_format_groups_values_into_one_file():
+    files = expand("{time:%Y}.parquet", [RECORD["structures"][0]])
+    assert [(key, path) for key, path, _ in files] == [
+        ("2020", "2020.parquet"),
+        ("2021", "2021.parquet"),
+    ]
+    assert files[0][2] == {"time": ["2020-12-30", "2020-12-31"]}
+
+
+def test_time_axis_gives_one_item_per_file(tmp_path):
+    items = items_of(RECORD, tmp_path)
+    day = items["demo-days-2020-12-31-rain"]
+    assert day["properties"]["datetime"] is None
+    assert day["properties"]["start_datetime"] == "2020-12-31T00:00:00Z"
+    assert day["properties"]["end_datetime"] == "2020-12-31T23:59:59Z"
+    partition = {"time": ["2020-12-31"], "variable": ["rain"]}
+    assert day["properties"]["cgiar-cdh:partition"] == partition
+    assert day["bbox"] == [-10, -5, 10, 5]
+    asset = day["assets"]["days"]
+    assert asset["href"] == "https://example.org/d/2020/rain.2020.12.31.tif"
+    assert "cgiar-cdh:partition" not in asset
+    assert len([i for i in items if i.startswith("demo-days-")]) == 4
+
+
+def test_other_axes_stay_in_one_item(tmp_path):
+    maps = items_of(RECORD, tmp_path)["demo-maps"]
+    assert list(maps["assets"]) == [
+        "maiz-area",
+        "maiz-yield",
+        "rice-area",
+        "rice-yield",
+    ]
+    assert (
+        maps["assets"]["rice-yield"]["href"] == "https://example.org/m/rice_yield.tif"
+    )
+    position = {"crop": "rice", "variable": "yield"}
+    assert maps["assets"]["rice-yield"]["cgiar-cdh:partition"] == position
+    assert maps["properties"]["cgiar-cdh:partition"] == {
+        "crop": ["maiz", "rice"],
+        "variable": ["area", "yield"],
+    }
+    # The entry's own footprint replaces the record's, and the record's dates apply
+    assert maps["bbox"] == [0, 0, 5, 5]
+    assert maps["properties"]["cgiar-cdh:geography"] == ["kenya"]
+    assert maps["properties"]["start_datetime"] == "2020-02-01T00:00:00Z"
+
+
+def inventory_record(url):
+    """RECORD with one data entry whose files are listed in a cdh-inventory at `url`."""
+    entry = {
+        "name": "days",
+        "structures": ["daily"],
+        "locations": [{"url": "https://example.org/d/"}],
+        "file_index": [{"format": "cdh-inventory", "locations": [{"url": url}]}],
+    }
+    return RECORD | {"data": [entry]}
+
+
+def test_inventory_rows_become_items(tmp_path):
+    (tmp_path / "files.csv").write_text(
+        "href,variable,time\n"
+        "https://example.org/d/x/rain_a.tif,rain,2020-12-30\n"
+        "https://example.org/d/x/rain_b.tif,rain,2020-12-30\n"
+    )
+    record = inventory_record("./files.csv")
+    assert list(items_of(record, tmp_path)) == [
+        "demo-days-x-rain_a",
+        "demo-days-x-rain_b",
+    ]
+    assert list(to_collection(record).assets) == ["days-cdh-inventory"]
+
+
+def test_unreadable_inventory(tmp_path, monkeypatch, caplog):
+    # A missing file beside the record is the record's fault: the entry is skipped
+    assert to_items(inventory_record("./missing.csv"), tmp_path) == []
+    assert "cannot read inventory ./missing.csv" in caplog.text
+
+    # A failed download may be the network: the build stops
+    def offline(url):
+        raise OSError("network is down")
+
+    monkeypatch.setattr("cdh_metadata_tools.formats.stac.items.urlopen", offline)
+    with pytest.raises(
+        FetchError, match="demo: data entry 'days': cannot read inventory"
+    ):
+        to_items(inventory_record("https://example.org/files.csv"), tmp_path)
+
+
+def test_entry_that_cannot_expand_is_skipped(tmp_path, caplog):
+    entry = RECORD["data"][1] | {"href_template": "{nope}.tif"}
+    assert items_of(RECORD | {"data": [entry]}, tmp_path) == {}
+    assert "not a dimension" in caplog.text
+
+
+GUIDE = {"name": "guide", "roles": ["metadata"], "locations": [{"url": "./guide.md"}]}
+
+
+@pytest.fixture(autouse=True)
+def offline_schema(monkeypatch):
+    """The test records are partial, and the real schema needs the network."""
+    monkeypatch.setattr(
+        "cdh_metadata_tools.validation.load_schema", lambda version, path=None: {}
+    )
+
+
+def write_record(records, record_id, **changes):
+    """Write RECORD under a new id, with a side file that it points at."""
+    folder = records / record_id
+    folder.mkdir(parents=True, exist_ok=True)
+    record = RECORD | {"id": record_id, "additional_assets": [GUIDE]} | changes
+    (folder / f"{record_id}.yaml").write_text(yaml.safe_dump(record))
+    (folder / "guide.md").write_text("read me")
+    return folder
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def links_of(path):
+    return {link["rel"]: link["href"] for link in read(path)["links"]}
+
+
+def test_build_makes_the_output_match_the_records(tmp_path):
+    records, out = tmp_path / "records", tmp_path / "out"
+    write_record(records, "a")
+    write_record(records, "b")
+    assert build(records, out, "https://x.org") == ["a", "b"]
+    assert (out / "a" / "items" / "a-maps.json").exists()
+    (out / "notes").mkdir()
+
+    # A file lost from the output comes back, because every run rebuilds everything
+    (out / "a" / "collection.json").unlink()
+    write_record(records, "b", title="Changed")
+    assert build(records, out, "https://x.org") == ["a", "b"]
+    assert (out / "a" / "collection.json").exists()
+    assert read(out / "b" / "collection.json")["title"] == "Changed"
+
+    # A deleted record's collection goes. A folder that is not a collection stays
+    (records / "a" / "a.yaml").unlink()
+    assert build(records, out, "https://x.org") == ["b"]
+    assert not (out / "a").exists()
+    assert (out / "notes").exists()
+    children = [
+        link["href"]
+        for link in read(out / "catalog.json")["links"]
+        if link["rel"] == "child"
+    ]
+    assert children == ["./b/collection.json"]
+
+
+def test_root_catalog_comes_from_a_template(tmp_path):
+    write_record(tmp_path / "records", "a")
+    template = {
+        "type": "Catalog",
+        "stac_version": "1.1.0",
+        "id": "mine",
+        "title": "My catalog",
+        "description": "Mine",
+        "links": [
+            {
+                "rel": "related",
+                "href": "https://example.org/all",
+                "title": "All datasets",
+            },
+            {"rel": "child", "href": "https://example.org/stale/collection.json"},
+        ],
+    }
+    (tmp_path / "catalog.json").write_text(json.dumps(template))
+
+    build(
+        tmp_path / "records",
+        tmp_path / "out",
+        "https://x.org",
+        catalog=tmp_path / "catalog.json",
+    )
+
+    root = read(tmp_path / "out" / "catalog.json")
+    assert (root["id"], root["title"]) == ("mine", "My catalog")
+    links = {(link["rel"], link["href"]) for link in root["links"]}
+    assert ("related", "https://example.org/all") in links
+    assert ("child", "./a/collection.json") in links
+    assert ("child", "https://example.org/stale/collection.json") not in links
+
+
+def test_only_referenced_side_files_are_published(tmp_path, caplog):
+    records, out = tmp_path / "records", tmp_path / "out"
+    (write_record(records, "a") / "stray.txt").write_text("not referenced")
+    # `b` points outside its own folder, so it is skipped
+    outside = GUIDE | {"locations": [{"url": "../a/guide.md"}]}
+    write_record(records, "b", additional_assets=[outside])
+
+    assert build(records, out, "https://x.org") == ["a"]
+    assert (out / "a" / "guide.md").read_text() == "read me"
+    assert not (out / "a" / "stray.txt").exists()
+    assert "is not a file beside the record" in caplog.text
+
+
+def test_links_are_relative_by_default(tmp_path):
+    out = tmp_path / "out"
+    write_record(tmp_path / "records", "a")
+    build(tmp_path / "records", out, "https://x.org")
+
+    # Only the root says where the catalog lives
+    assert links_of(out / "catalog.json")["self"] == "https://x.org/catalog.json"
+    collection = links_of(out / "a" / "collection.json")
+    assert "self" not in collection
+    assert collection["root"] == "../catalog.json"
+    assert collection["item"].startswith("./items/")
+    # A link out of the catalog keeps its full address
+    assert collection["cite-as"] == "https://doi.org/10.1234/demo"
+    item = links_of(out / "a" / "items" / "a-maps.json")
+    assert (item["collection"], item["root"]) == (
+        "../collection.json",
+        "../../catalog.json",
+    )
+    assert (
+        read(out / "a" / "collection.json")["assets"]["guide"]["href"] == "./guide.md"
+    )
+
+
+def test_absolute_links_carry_the_base_url(tmp_path):
+    out = tmp_path / "out"
+    write_record(tmp_path / "records", "a")
+    build(tmp_path / "records", out, "https://x.org", absolute=True)
+
+    collection = links_of(out / "a" / "collection.json")
+    assert collection["self"] == "https://x.org/a/collection.json"
+    assert collection["root"] == "https://x.org/catalog.json"
+    assert (
+        links_of(out / "a" / "items" / "a-maps.json")["self"]
+        == "https://x.org/a/items/a-maps.json"
+    )
+    guide = read(out / "a" / "collection.json")["assets"]["guide"]
+    assert guide["href"] == "https://x.org/a/guide.md"

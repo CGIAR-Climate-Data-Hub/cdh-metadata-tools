@@ -1,0 +1,178 @@
+"""CDH record -> STAC Collection. Rules live in the standard's mapping-stac.md."""
+
+import logging
+from typing import Any
+
+import pystac
+from pystac.extensions.scientific import ScientificExtension
+from pystac.extensions.version import VersionExtension
+from pystac.utils import datetime_to_str
+
+from .common import ITEM_KINDS, bboxes, cdh_extension, get, interval, kind, period
+from .structures import describe
+from .template import expand, structures_of
+
+log = logging.getLogger(__name__)
+
+PROVIDER_ROLES = {role.value for role in pystac.ProviderRole}
+
+# Copied unchanged to `cgiar-cdh:<last path segment>`
+COPIED = (
+    "resource_type",
+    "attribution",
+    "access",
+    "access_note",
+    "note",
+    "funding",
+    "series",
+    "temporal.update_frequency",
+    "spatial.geography",
+    "cdh.domain",
+    "cdh.usage.intended_uses",
+    "cdh.usage.not_recommended_for",
+    "climate.mip_era",
+    "climate.baseline",
+    "climate.bias_adjustment",
+    "climate.downscaling",
+)
+
+
+def convert(record: dict) -> dict:
+    """The record as a STAC Collection. Its Items come from `items.to_items`."""
+    return to_collection(record).to_dict()
+
+
+def to_collection(record: dict) -> pystac.Collection:
+    """Build a standalone Collection. Raises ValueError if the record has no bbox."""
+    collection = pystac.Collection(
+        id=record["id"],
+        title=record.get("title"),
+        description=record["description"],
+        license=record["license"],
+        keywords=[
+            k if isinstance(k, str) else k["term"] for k in record.get("keywords", [])
+        ]
+        or None,
+        extent=_extent(record),
+        providers=_providers(record),
+        extra_fields=_extra_fields(record),
+        stac_extensions=[cdh_extension(record)],
+    )
+    if doi := record.get("doi"):
+        ScientificExtension.ext(collection, add_if_missing=True).doi = doi
+    if version := record.get("version"):
+        VersionExtension.ext(collection, add_if_missing=True).version = str(version)
+
+    data = record.get("data", [])
+    for entry in data:
+        _add_indexes(collection, record, entry)
+        if kind(entry) == "asset":
+            asset = _asset(entry)
+            collection.add_asset(entry["name"], asset)
+            describe(asset, record, entry)
+    for entry in record.get("additional_assets", []):
+        collection.add_asset(entry["name"], _asset(entry))
+
+    # An entry published as Items (items.py) is described once, as the asset its Items share
+    shared = {entry["name"]: entry for entry in data if kind(entry) in ITEM_KINDS}
+    if shared:
+        definitions: dict[str, pystac.ItemAssetDefinition | dict[str, Any]] = {
+            name: pystac.ItemAssetDefinition.create(
+                title=entry.get("title"),
+                description=entry.get("description"),
+                media_type=entry.get("media_type"),
+                roles=["data"],
+            )
+            for name, entry in shared.items()
+        }
+        collection.item_assets = definitions
+        # Read them back: pystac only lets a definition the Collection owns declare an extension
+        for name, definition in collection.item_assets.items():
+            describe(definition, record, shared[name])
+    return collection
+
+
+def _asset(entry: dict) -> pystac.Asset:
+    return pystac.Asset(
+        href=entry["locations"][0]["url"],
+        title=entry.get("title"),
+        description=entry.get("description"),
+        media_type=entry.get("media_type"),
+        roles=entry.get("roles", ["data"]),
+    )
+
+
+def _extent(record: dict) -> pystac.Extent:
+    try:
+        boxes = bboxes(get(record, "spatial.bbox"))
+    except ValueError as error:
+        raise ValueError(
+            f"{record['id']}: {error}, cannot be a STAC Collection"
+        ) from error
+    return pystac.Extent(
+        pystac.SpatialExtent(boxes), pystac.TemporalExtent([interval(record)])
+    )
+
+
+def _add_indexes(collection: pystac.Collection, record: dict, entry: dict) -> None:
+    """Add a data entry's file indexes as Collection assets (mapping 5.4)."""
+    indexes = entry.get("file_index", [])
+    formats = [index["format"] for index in indexes]
+    for number, index in enumerate(indexes):
+        name = f"{entry['name']}-{index['format']}"
+        if formats.count(index["format"]) > 1:
+            name += f"-{number}"
+
+        if "href_template" not in index:
+            asset = _index_asset(index)
+            collection.add_asset(name, asset)
+            # An index that opens the whole entry as one dataset carries its description
+            if index["format"] != "cdh-inventory":
+                describe(asset, record, entry)
+            continue
+        # A templated index is one file per slice. ponytail: a slice is not described yet
+        try:
+            files = expand(index["href_template"], structures_of(record, entry))
+        except ValueError as error:
+            log.warning(
+                "%s: skipped an index of '%s': %s", record["id"], entry["name"], error
+            )
+            continue
+        for file in files:
+            collection.add_asset(f"{name}-{file.key}", _index_asset(index, file.href))
+
+
+def _index_asset(index: dict, path: str = "") -> pystac.Asset:
+    return pystac.Asset(
+        href=index["locations"][0]["url"] + path,
+        title=index.get("title") or index["format"],
+        media_type=index.get("media_type"),
+        roles=["file_index"],
+    )
+
+
+def _providers(record: dict) -> list[pystac.Provider]:
+    """Contacts holding a STAC provider role. The rest wait for the contacts extension."""
+    providers = []
+    for contact in record.get("contact", []):
+        roles = [
+            pystac.ProviderRole(r)
+            for r in contact.get("roles", [])
+            if r in PROVIDER_ROLES
+        ]
+        if roles:
+            name = contact.get("organization") or contact["name"]
+            providers.append(pystac.Provider(name, roles=roles, url=contact.get("url")))
+    return providers
+
+
+def _extra_fields(record: dict) -> dict:
+    fields = {
+        f"cgiar-cdh:{path.rsplit('.', 1)[-1]}": value
+        for path in COPIED
+        if (value := get(record, path)) is not None
+    }
+    for key in ("created", "updated"):
+        if key in record:
+            fields[key] = datetime_to_str(period(record[key])[0])
+    return fields

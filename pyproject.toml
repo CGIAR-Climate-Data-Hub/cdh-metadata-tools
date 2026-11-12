@@ -9,7 +9,7 @@ dependencies = [
     "jsonschema>=4.26.0",
     "orjson>=3.11.9",
     "pydantic>=2.13.4",
-    "pystac[orjson,validation]>=1.14.3",
+    "pystac[orjson,validation]>=1.16",
     "pyyaml>=6.0.3",
     "referencing>=0.37.0",
 ]

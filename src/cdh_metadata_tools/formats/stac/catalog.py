@@ -1,0 +1,150 @@
+"""Build a static STAC catalog from a folder of CDH records.
+
+Layout: <out>/catalog.json, <out>/<id>/collection.json, <out>/<id>/items/<item_id>.json.
+Paths are flat, so a record's URL follows from its id alone.
+"""
+
+import logging
+import shutil
+from pathlib import Path
+
+import pystac
+from pystac.layout import TemplateLayoutStrategy
+
+from cdh_metadata_tools.io import load
+
+from . import to_collection
+from .items import to_items
+
+log = logging.getLogger(__name__)
+
+# One folder for all of a collection's Items. They have no files of their own to sit beside
+ITEM_LAYOUT = TemplateLayoutStrategy(item_template="items/${id}.json")
+
+
+def build(
+    records_dir: Path,
+    out_dir: Path,
+    base_url: str,
+    *,
+    catalog: Path | None = None,
+    absolute: bool = False,
+    validate: bool = False,
+) -> list[str]:
+    """Make `out_dir` the catalog of the records in `records_dir`. Returns the ids built.
+
+    Every collection is rebuilt on every run, so the output always matches the records
+    and no state is kept. Upload with a tool that compares contents, such as
+    `rclone sync --checksum`, to send only the files that changed.
+
+    `catalog` is a STAC Catalog JSON file to use as the root: its id, title, description,
+    and any extra fields or links are kept.
+
+    Links inside the catalog are relative, so the output can be hosted anywhere, and only
+    the root states its address (`base_url`). `absolute` writes every link as a full URL.
+    """
+    base_url = base_url.rstrip("/")
+    root = _root(catalog, f"{base_url}/catalog.json")
+    # pystac turns links relative or absolute when it saves, from this one setting
+    kind = "ABSOLUTE_PUBLISHED" if absolute else "RELATIVE_PUBLISHED"
+    root.catalog_type = pystac.CatalogType(kind)
+    if validate:
+        root.validate()
+
+    built = []
+    for path in sorted(records_dir.glob("*/*.yaml")):
+        record = load(path)
+        url = f"{base_url}/{record['id']}"
+        try:
+            _write(record, path.parent, root, url, out_dir / record["id"], validate)
+        except ValueError as error:
+            log.warning("skipped %s", error)
+            continue
+        # ponytail: every collection hangs off the root. `parent` and version links come later
+        child = f"{url}/collection.json"
+        root.add_link(
+            pystac.Link("child", child, pystac.MediaType.JSON, record.get("title"))
+        )
+        built.append(record["id"])
+
+    # A collection whose record is gone, or can no longer be encoded, is removed.
+    # Folders that are not collections are left alone.
+    for stale in out_dir.glob("*/collection.json"):
+        if stale.parent.name not in built:
+            shutil.rmtree(stale.parent)
+    root.save_object(dest_href=str(out_dir / "catalog.json"))
+    return built
+
+
+def _write(
+    record: dict,
+    folder: Path,
+    root: pystac.Catalog,
+    url: str,
+    out: Path,
+    validate: bool,
+) -> None:
+    """Convert one record and replace its output folder.
+
+    Raises ValueError, before anything is written, if the record cannot be encoded as STAC.
+    """
+    collection = to_collection(record)
+    items = to_items(record, folder, validate=validate)
+    side_files = _side_files(record, folder)
+    # Set the Collection's href before linking: pystac finds a self link by scanning
+    # all links, so it must come before thousands of item links.
+    collection.set_self_href(f"{url}/collection.json")
+    collection.set_root(root)
+    collection.set_parent(root)
+    collection.add_items(items, strategy=ITEM_LAYOUT)
+    absolute = root.catalog_type == pystac.CatalogType.ABSOLUTE_PUBLISHED
+    if absolute:
+        # Links to side files are relative in the record. pystac resolves them here
+        for asset in collection.assets.values():
+            asset.href = asset.get_absolute_href() or asset.href
+    if validate:
+        collection.validate()
+
+    shutil.rmtree(out, ignore_errors=True)
+    # Side files go beside the collection, so the record's relative hrefs still resolve
+    for path in side_files:
+        (out / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(folder / path, out / path)
+    for stac_object in [collection, *items]:
+        path = out / stac_object.self_href.removeprefix(f"{url}/")
+        # In a relative catalog only the root says where it lives
+        stac_object.save_object(include_self_link=absolute, dest_href=str(path))
+
+
+def _side_files(record: dict, folder: Path) -> list[str]:
+    """The files beside a record that it points at with a relative location."""
+    entries = record.get("data", []) + record.get("additional_assets", [])
+    indexes = [index for entry in entries for index in entry.get("file_index", [])]
+    paths = [
+        location["url"]
+        for holder in entries + indexes
+        for location in holder.get("locations", [])
+        if "://" not in location["url"]
+    ]
+    for path in paths:
+        source = (folder / path).resolve()
+        if not source.is_file() or not source.is_relative_to(folder.resolve()):
+            raise ValueError(
+                f"{record['id']}: '{path}' is not a file beside the record"
+            )
+    return paths
+
+
+def _root(catalog: Path | None, href: str) -> pystac.Catalog:
+    """The root catalog: the deployment's own file, or a plain default."""
+    if catalog is None:
+        return pystac.Catalog(
+            "catalog", "Datasets converted from metadata records", href=href
+        )
+    root = pystac.Catalog.from_file(str(catalog))
+    # Keep the author's links. Navigation links are rebuilt on every run
+    navigation = {"self", "root", "parent", "child", "item"}
+    root.links = [link for link in root.links if link.rel not in navigation]
+    root.set_self_href(href)
+    root.set_root(root)
+    return root
