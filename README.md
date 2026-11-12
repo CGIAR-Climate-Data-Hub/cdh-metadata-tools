@@ -190,7 +190,7 @@ Implemented so far:
 - Classification: integer `variables[].categories` ->
   `classification:classes`, beside the band fields.
 - Processing: the `source` step -> `processing:lineage`, `:datetime` and
-  `:software` on the first producer in `providers`. Later steps go on each
+  `:software` on every producer in `providers`. Later steps go on each
   asset that names them in `processing_steps`. Every `code.url` is a
   `processing-expression` link and every `derived_from` url a `derived_from`
   link, carrying their versions.

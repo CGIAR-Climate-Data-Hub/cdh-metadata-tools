@@ -367,7 +367,7 @@ def test_processing_steps_and_provenance_links():
     }
     out = convert(record)
     assert any("processing" in uri for uri in out["stac_extensions"])
-    # The source step describes the whole record, on the producer
+    # The source step describes the whole record, on its producer
     assert out["providers"][0] | {"roles": 0} == {
         "name": "Org",
         "roles": 0,
@@ -375,6 +375,17 @@ def test_processing_steps_and_provenance_links():
         "processing:datetime": "2026-04-22T00:00:00Z",
         "processing:software": {"model": "v1"},
     }
+    # A record cannot say which producer did the step, so each one gets it
+    contacts = [
+        {"organization": "Owner", "roles": ["licensor", "producer"]},
+        {"organization": "Maker", "roles": ["producer"]},
+        {"organization": "Host", "roles": ["host"]},
+    ]
+    providers = convert(record | {"contact": contacts})["providers"]
+    assert [p["name"] for p in providers if "processing:lineage" in p] == [
+        "Owner",
+        "Maker",
+    ]
     # Later steps go on the assets that name them
     store = out["assets"]["store"]
     assert store["processing:lineage"] == "Rewritten as Zarr."

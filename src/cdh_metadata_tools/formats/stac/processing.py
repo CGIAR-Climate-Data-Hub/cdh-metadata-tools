@@ -19,7 +19,7 @@ def add_provenance(collection: pystac.Collection, record: dict) -> None:
     """Add what holds for the whole record: the `source` step, and links to code and sources.
 
     The extension has no Collection-level fields of its own, so the `source` step goes on
-    the first provider that produced the data.
+    every provider that produced the data. A record cannot say which of several did the step.
     """
     steps = record.get("processing", [])
     for step in steps:
@@ -38,7 +38,8 @@ def add_provenance(collection: pystac.Collection, record: dict) -> None:
     ]
     fields = _fields([step for step in steps if step["id"] == "source"])
     if producers and fields:
-        producers[0].extra_fields.update(fields)
+        for producer in producers:
+            producer.extra_fields.update(fields)
         Processing.ensure_has_extension(collection, add_if_missing=True)
 
 
