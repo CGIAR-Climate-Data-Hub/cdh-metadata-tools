@@ -4,6 +4,7 @@ import logging
 from typing import Any
 
 import pystac
+from pystac.extensions.base import ExtensionManagementMixin
 from pystac.extensions.scientific import ScientificExtension
 from pystac.extensions.version import VersionExtension
 from pystac.utils import datetime_to_str
@@ -47,6 +48,14 @@ COPIED = (
 )
 
 
+class Contacts(ExtensionManagementMixin[pystac.Collection]):
+    """Declares the Contacts extension, which pystac does not ship."""
+
+    @classmethod
+    def get_schema_uri(cls) -> str:
+        return "https://stac-extensions.github.io/contacts/v0.1.1/schema.json"
+
+
 def convert(record: dict) -> dict:
     """The record as a STAC Collection. Its Items come from `items.to_items`."""
     return to_collection(record).to_dict()
@@ -68,6 +77,9 @@ def to_collection(record: dict) -> pystac.Collection:
         extra_fields=_extra_fields(record),
         stac_extensions=[cdh_extension(record)],
     )
+    if contacts := _contacts(record):
+        collection.extra_fields["contacts"] = contacts
+        Contacts.ensure_has_extension(collection, add_if_missing=True)
     publications = _publications(record)
     if "doi" in record or "citation" in record or publications:
         sci = ScientificExtension.ext(collection, add_if_missing=True)
@@ -224,7 +236,7 @@ def _add_index(
 
 
 def _providers(record: dict) -> list[pystac.Provider]:
-    """Contacts holding a STAC provider role. The rest wait for the contacts extension.
+    """Contacts holding a STAC provider role. `_contacts` carries everyone in full.
 
     Contacts that share an organization are one provider holding all their roles.
     """
@@ -245,6 +257,27 @@ def _providers(record: dict) -> list[pystac.Provider]:
         else:
             providers[name] = pystac.Provider(name, roles=roles, url=contact.get("url"))
     return list(providers.values())
+
+
+def _contacts(record: dict) -> list[dict]:
+    """Every contact, with the email, roles and identifier a provider cannot hold."""
+    contacts = []
+    for contact in record.get("contact", []):
+        # The extension requires a name, so an organization stands in for a missing one
+        fields = {"name": contact.get("name") or contact["organization"]}
+        fields |= {
+            key: contact[key] for key in ("organization", "roles") if key in contact
+        }
+        if identifier := contact.get("orcid") or contact.get("ror"):
+            fields["identifier"] = identifier
+        if "email" in contact:
+            fields["emails"] = [{"value": contact["email"]}]
+        if "url" in contact:
+            # The extension requires `rel` and `type` on a contact's link
+            link = {"href": contact["url"], "rel": "about", "type": "text/html"}
+            fields["links"] = [link]
+        contacts.append(fields)
+    return contacts
 
 
 def _extra_fields(record: dict) -> dict:

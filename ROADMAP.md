@@ -1,10 +1,10 @@
 # Roadmap / suggested issues
 
 The STAC format covers the core crosswalk plus the Datacube, Table, Scientific,
-Version, Projection, File, Classification and Alternate Assets extensions, for v0.5.0 of the
-standard. STAC output validates against the official schemas
-(`test_pystac_schema_validation` passes with network). The items below are the
-remaining work plus decisions the team should confirm.
+Version, Projection, File, Classification, Alternate Assets and Contacts
+extensions, for v0.5.0 of the standard. STAC output validates against the
+official schemas (`test_pystac_schema_validation` passes with network). The
+items below are the remaining work plus decisions the team should confirm.
 
 ## 1. Mappings the first encoder had that are not ported yet
 
@@ -12,7 +12,6 @@ The first STAC encoder (`schemas/stac.py` in the git history) mapped these.
 The schema-driven format in `formats/stac/` does not yet. Port each one as a
 record needs it:
 
-- Contacts that hold no STAC provider role -> Contacts extension.
 - `cdh.domain`, `commodities` and linked keywords -> Themes extension.
 - `processing[]` -> `processing:lineage`/`:datetime`/`:software`, plus
   `rel=processing-expression` and `rel=derived_from` links.

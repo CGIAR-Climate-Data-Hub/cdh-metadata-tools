@@ -101,6 +101,38 @@ def test_contacts_of_one_organization_are_one_provider():
     ]
 
 
+def test_every_contact_is_carried_in_full():
+    person = {
+        "name": "A Person",
+        "organization": "Org",
+        "roles": ["maintainer"],
+        "email": "a@org.example",
+        "orcid": "https://orcid.org/0000-0002-1825-0097",
+    }
+    org = {"organization": "Org", "roles": ["licensor"], "url": "https://org.example"}
+    out = convert(RECORD | {"contact": [person, org]})
+    assert any("contacts" in uri for uri in out["stac_extensions"])
+    assert out["contacts"] == [
+        {
+            "name": "A Person",
+            "organization": "Org",
+            "roles": ["maintainer"],
+            "identifier": "https://orcid.org/0000-0002-1825-0097",
+            "emails": [{"value": "a@org.example"}],
+        },
+        {
+            "name": "Org",
+            "organization": "Org",
+            "roles": ["licensor"],
+            "links": [
+                {"href": "https://org.example", "rel": "about", "type": "text/html"}
+            ],
+        },
+    ]
+    # Only the organization with a provider role is a provider
+    assert [p["roles"] for p in out["providers"]] == [["licensor"]]
+
+
 def test_datacube_fields_describe_grids_only():
     out = convert(RECORD)
     days = out["item_assets"]["days"]

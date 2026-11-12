@@ -159,6 +159,8 @@ Implemented so far:
 
 - Core crosswalk: id, title, description, license, keywords, created and
   updated dates, and providers (contacts of one organization merged).
+- Contacts: every `contact[]` entry in full -> `contacts[]`, with email,
+  roles, and `orcid` or `ror` as `identifier`.
 - Scientific: `doi`, `citation` and `related_publications` -> `sci:doi`,
   `sci:citation` and `sci:publications`.
 - Version: `version` and `deprecated`.
