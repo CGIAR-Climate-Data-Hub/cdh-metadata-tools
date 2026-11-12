@@ -1,6 +1,7 @@
 import json
 
 import pytest
+import rustac
 import yaml
 
 from cdh_metadata_tools.formats import convert
@@ -676,6 +677,41 @@ def test_build_makes_the_output_match_the_records(tmp_path):
         if link["rel"] == "child"
     ]
     assert children == ["./b/collection.json"]
+
+
+def test_many_items_are_written_as_one_geoparquet_file(tmp_path, monkeypatch):
+    monkeypatch.setattr("cdh_metadata_tools.formats.stac.catalog.PARQUET_OVER", 3)
+    out = tmp_path / "out"
+    # Two variables whose fill values differ in type: NaN, spelled "nan" in JSON, and -9999
+    temp = {"name": "temp", "data_type": "int16", "nodata": -9999}
+    daily = RECORD["structures"][0] | {"variables": [RAIN, temp]}
+    days = RECORD["data"][1] | {"media_type": "image/tiff"}
+    write_record(tmp_path / "records", "a", structures=[daily], data=[days])
+    build(tmp_path / "records", out, "https://x.org")
+
+    # 4 days x 2 variables: one file stands in for the items folder and its links
+    assert not (out / "a" / "items").exists()
+    links = read(out / "a" / "collection.json")["links"]
+    assert "item" not in [link["rel"] for link in links]
+    assert [link for link in links if link["rel"] == "items"] == [
+        {
+            "rel": "items",
+            "href": "./items.parquet",
+            "type": "application/vnd.apache.parquet",
+            "title": "STAC GeoParquet of this collection's Items",
+        }
+    ]
+    items = rustac.read_sync(str(out / "a" / "items.parquet"))["features"]
+    assert len(items) == 8
+    assert {item["collection"] for item in items} == {"a"}
+    fills = {item["id"]: item["assets"]["days"].get("nodata") for item in items}
+    assert fills["a-days-2020-12-31-temp"] == -9999
+    # The file cannot hold a NaN fill value. The Collection still states it
+    assert fills["a-days-2020-12-31-rain"] is None
+    variables = read(out / "a" / "collection.json")["item_assets"]["days"][
+        "cube:variables"
+    ]
+    assert variables["rain"]["nodata"] == "nan"
 
 
 def test_root_catalog_comes_from_a_template(tmp_path):

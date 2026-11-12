@@ -68,6 +68,8 @@ Each is a `NOTE:` comment in the code, with the condition for lifting it:
   encoding schema forbids the field on any Collection asset. The standard has
   to settle which is right.
 - `file:checksum` from an inventory is not emitted.
+- An Item written to STAC GeoParquet loses a NaN or infinite fill value: the
+  writer stores `nodata` as a number only. The Collection still states it.
 - Every collection hangs off the root. `parent` and version links come later.
 - `previous_version` is not linked. Superseded releases have to be published
   first, as `<id>_<version>` (mapping-stac.md 7).

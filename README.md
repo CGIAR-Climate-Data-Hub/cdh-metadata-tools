@@ -149,7 +149,11 @@ To upload only what changed, use a tool that compares file contents, such as
 file each time.
 
 Output layout: `<out>/<id>/collection.json` and
-`<out>/<id>/items/<item_id>.json`. A file beside a record is copied beside its
+`<out>/<id>/items/<item_id>.json`. A collection with more than 1,000 Items
+gets one `<out>/<id>/items.parquet` instead: a STAC GeoParquet file holding
+every Item, linked from the Collection with `rel=items`. A daily series as
+JSON is megabytes of links and tens of thousands of files. Read the file with
+DuckDB, `rustac` or `stac-geoparquet`. A file beside a record is copied beside its
 collection only when the record points at it with a relative location, such as
 an inventory CSV.
 

@@ -1,6 +1,7 @@
 """Build a static STAC catalog from a folder of CDH records.
 
 Layout: <out>/catalog.json, <out>/<id>/collection.json, <out>/<id>/items/<item_id>.json.
+A collection with many Items has one <out>/<id>/items.parquet in place of the items folder.
 Paths are flat, so a record's URL follows from its id alone.
 """
 
@@ -9,6 +10,7 @@ import shutil
 from pathlib import Path
 
 import pystac
+import rustac
 from pystac.layout import TemplateLayoutStrategy
 
 from cdh_metadata_tools.io import load
@@ -20,6 +22,10 @@ log = logging.getLogger(__name__)
 
 # One folder for all of a collection's Items. They have no files of their own to sit beside
 ITEM_LAYOUT = TemplateLayoutStrategy(item_template="items/${id}.json")
+
+# More Items than this are written as one STAC GeoParquet file. A daily series as JSON is
+# megabytes of links in its Collection and tens of thousands of files to upload
+PARQUET_OVER = 1000
 
 
 def build(
@@ -96,7 +102,17 @@ def _write(
     collection.set_self_href(f"{url}/collection.json")
     collection.set_root(root)
     collection.set_parent(root)
-    collection.add_items(items, strategy=ITEM_LAYOUT)
+    in_parquet = len(items) > PARQUET_OVER
+    if in_parquet:
+        # One link to the file stands in for a link to each Item
+        title = "STAC GeoParquet of this collection's Items"
+        media_type = "application/vnd.apache.parquet"
+        link = pystac.Link("items", f"{url}/items.parquet", media_type, title)
+        collection.add_link(link)
+        for item in items:
+            item.collection_id = collection.id
+    else:
+        collection.add_items(items, strategy=ITEM_LAYOUT)
     absolute = root.catalog_type == pystac.CatalogType.ABSOLUTE_PUBLISHED
     if absolute:
         # Links to side files are relative in the record. pystac resolves them here
@@ -112,10 +128,25 @@ def _write(
     for path in side_files:
         (out / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(folder / path, out / path)
-    for stac_object in [collection, *items]:
+    for stac_object in [collection] if in_parquet else [collection, *items]:
         path = out / stac_object.self_href.removeprefix(f"{url}/")
         # In a relative catalog only the root says where it lives
         stac_object.save_object(include_self_link=absolute, dest_href=str(path))
+    if in_parquet:
+        rustac.write_sync(str(out / "items.parquet"), _rows(items))
+
+
+def _rows(items: list[pystac.Item]) -> list[dict]:
+    """Items as GeoParquet rows."""
+    rows = [item.to_dict() for item in items]
+    for row in rows:
+        for asset in row["assets"].values():
+            for band in [asset, *asset.get("bands", [])]:
+                # NOTE: rustac stores a fill value as a number only. NaN and infinity, which
+                # JSON spells as text, stay on the Collection, in `cube:variables`
+                if isinstance(band.get("nodata"), str):
+                    del band["nodata"]
+    return rows
 
 
 def _side_files(record: dict, folder: Path) -> list[str]:
