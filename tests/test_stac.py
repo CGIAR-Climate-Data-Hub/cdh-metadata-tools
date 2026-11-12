@@ -699,6 +699,25 @@ def test_links_are_relative_by_default(tmp_path):
     assert (
         read(out / "a" / "collection.json")["assets"]["guide"]["href"] == "./guide.md"
     )
+    # A sidecar without the `describedby` role is an asset only
+    assert "describedby" not in collection
+
+
+def test_describedby_sidecars_are_linked(tmp_path):
+    sidecar = GUIDE | {
+        "roles": ["metadata", "describedby"],
+        "media_type": "text/markdown",
+    }
+    write_record(tmp_path / "records", "a", additional_assets=[sidecar])
+    expected = {"rel": "describedby", "type": "text/markdown", "title": "guide"}
+
+    build(tmp_path / "records", tmp_path / "out", "https://x.org")
+    links = read(tmp_path / "out" / "a" / "collection.json")["links"]
+    assert expected | {"href": "./guide.md"} in links
+
+    build(tmp_path / "records", tmp_path / "abs", "https://x.org", absolute=True)
+    links = read(tmp_path / "abs" / "a" / "collection.json")["links"]
+    assert expected | {"href": "https://x.org/a/guide.md"} in links
 
 
 def test_absolute_links_carry_the_base_url(tmp_path):

@@ -132,7 +132,13 @@ def to_collection(record: dict) -> pystac.Collection:
         if kind(entry) == "asset":
             describe(_add_asset(collection, entry), record, entry)
     for entry in record.get("additional_assets", []):
-        _add_asset(collection, entry)
+        asset = _add_asset(collection, entry)
+        # A sidecar that documents the data is also a link, so a client can follow it
+        if "describedby" in entry.get("roles", []):
+            link = pystac.Link(
+                "describedby", asset.href, entry.get("media_type"), entry["name"]
+            )
+            collection.add_link(link)
 
     # An entry published as Items (items.py) is described once, as the asset its Items share
     shared = {entry["name"]: entry for entry in data if kind(entry) in ITEM_KINDS}

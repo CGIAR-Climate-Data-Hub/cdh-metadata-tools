@@ -102,6 +102,8 @@ def _write(
         # Links to side files are relative in the record. pystac resolves them here
         for asset in collection.assets.values():
             asset.href = asset.get_absolute_href() or asset.href
+        for link in collection.get_links("describedby"):
+            link.target = link.get_absolute_href() or link.target
     if validate:
         collection.validate()
 

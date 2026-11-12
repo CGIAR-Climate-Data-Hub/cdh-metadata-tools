@@ -14,7 +14,6 @@ record needs it:
 
 - `processing[].derived_from[]` entries that name another record by `id`.
   Entries with a `url` are mapped.
-- `describedby` sidecars -> links.
 - `additional_links[]` entries that name another record by `id`. Entries with a
   `url` are mapped.
 - `climate.scenarios`/`models` -> `summaries`.

@@ -169,6 +169,8 @@ Implemented so far:
 - Version: `version` and `deprecated`.
 - Links: `additional_links[]` entries with a `url`, carrying `rel`, `title`
   and `description`.
+  An additional asset with the `describedby` role is also a `describedby`
+  link.
 - **STAC output is a Collection** (per `spec/mapping-stac.md` §4.5): extent
   (spatial bbox + temporal interval) and collection-level `cgiar-cdh:*`
   fields, including `series`, `funding`, `spatial.geography` and the scalar
