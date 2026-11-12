@@ -8,10 +8,10 @@ Inspired by the [pygeometa package](https://geopython.github.io/pygeometa/).
 ## How it works
 
 ```
-authoring YAML  ──read_mcf──▶  dict  ──validate_record──▶  checked dict
-                                                               │
-                                           formats.convert()   ▼
-                                                           STAC JSON
+authoring YAML  ──read_record──▶  dict  ──validate_record──▶  checked dict
+                                                                  │
+                                              formats.convert()   ▼
+                                                              STAC JSON
 ```
 
 An authoring document (see `templates/full-standard.yaml` in

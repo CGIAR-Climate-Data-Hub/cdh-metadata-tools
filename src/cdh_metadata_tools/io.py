@@ -10,12 +10,8 @@ import yaml
 from cdh_metadata_tools.validation import FetchError, validate_record
 
 
-def read_mcf(path: str | Path) -> dict[str, Any]:
-    """Read a CDH authoring YAML file into a plain dict.
-
-    ``mcf`` ("metadata control file") is the pygeometa term we borrow for the
-    raw authoring document, before it is checked against the schema.
-    """
+def read_record(path: str | Path) -> dict[str, Any]:
+    """Read a CDH authoring YAML file into a plain dict, not yet checked."""
     text = Path(path).read_text(encoding="utf-8")
     data = yaml.safe_load(text)
     if not isinstance(data, dict) or "cdh_schema_version" not in data:
@@ -29,7 +25,7 @@ def load(path: str | Path) -> dict[str, Any]:
     Raises ValueError naming the file, the field, and the problem, or
     FetchError if the schema cannot be downloaded.
     """
-    record = read_mcf(path)
+    record = read_record(path)
     try:
         errors = validate_record(record)
     except FetchError as error:

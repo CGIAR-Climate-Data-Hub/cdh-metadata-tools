@@ -41,7 +41,7 @@ def load_schema(version: str, schema_path: str | Path | None = None) -> dict[str
 
 
 def validate_record(
-    mcf: dict[str, Any], schema_path: str | Path | None = None
+    record: dict[str, Any], schema_path: str | Path | None = None
 ) -> list[str]:
     """Return a list of human-readable validation errors (empty == valid).
 
@@ -50,11 +50,11 @@ def validate_record(
     modules rely on this check. Errors come most relevant first.
     """
     # ponytail: schema only. The standard's cross-field checks run in its CI
-    schema = load_schema(mcf["cdh_schema_version"], schema_path)
+    schema = load_schema(record["cdh_schema_version"], schema_path)
     validator = jsonschema.validators.validator_for(schema)(schema)
     # "Unevaluated properties" lists every field once any other check fails, so it goes last
     errors = sorted(
-        validator.iter_errors(mcf),
+        validator.iter_errors(record),
         key=lambda e: (e.validator != "unevaluatedProperties", relevance(e)),
         reverse=True,
     )

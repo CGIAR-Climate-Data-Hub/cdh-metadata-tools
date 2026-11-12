@@ -19,7 +19,7 @@ from pathlib import Path
 from cdh_metadata_tools import __version__
 from cdh_metadata_tools.formats import FORMATS, convert
 from cdh_metadata_tools.formats.stac.catalog import build
-from cdh_metadata_tools.io import load, read_mcf
+from cdh_metadata_tools.io import load, read_record
 from cdh_metadata_tools.report import build_report, format_report
 from cdh_metadata_tools.validation import FetchError, validate_record
 
@@ -100,7 +100,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         return 0
 
     if args.command == "validate":
-        errors = validate_record(read_mcf(args.record), args.schema_file)
+        errors = validate_record(read_record(args.record), args.schema_file)
         if errors:
             print(f"INVALID: {len(errors)} error(s)", file=sys.stderr)
             for e in errors:

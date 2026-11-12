@@ -13,7 +13,7 @@ from cdh_metadata_tools.cli import run
 from cdh_metadata_tools.formats import FORMATS, convert
 from cdh_metadata_tools.formats.stac import to_collection
 from cdh_metadata_tools.formats.stac.items import to_items
-from cdh_metadata_tools.io import load, read_mcf
+from cdh_metadata_tools.io import load, read_record
 from cdh_metadata_tools.report import build_report, format_report
 from cdh_metadata_tools.validation import FetchError, validate_record
 
@@ -26,12 +26,12 @@ Record = dict[str, Any]
 
 @pytest.fixture
 def record() -> Record:
-    return read_mcf(EXAMPLE)
+    return read_record(EXAMPLE)
 
 
 @pytest.fixture
 def mapspam() -> Record:
-    return read_mcf(MAPSPAM)
+    return read_record(MAPSPAM)
 
 
 def items_of(record: Record) -> list[dict[str, Any]]:
@@ -42,7 +42,7 @@ def items_of(record: Record) -> list[dict[str, Any]]:
 def test_fixtures_pass_the_schema(path: Path) -> None:
     """Needs network for the published schema; skipped when it is unreachable."""
     try:
-        assert validate_record(read_mcf(path)) == []
+        assert validate_record(read_record(path)) == []
     except FetchError:
         pytest.skip("CDH schema host unreachable (offline)")
 
