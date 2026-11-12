@@ -1,10 +1,10 @@
 # Roadmap / suggested issues
 
-The STAC format covers the core crosswalk plus the Datacube, Table, Scientific
-and Version extensions, for v0.5.0 of the standard. STAC output validates
-against the official schemas (`test_pystac_schema_validation` passes with
-network). The items below are the remaining work plus decisions the team
-should confirm.
+The STAC format covers the core crosswalk plus the Datacube, Table, Scientific,
+Version, Projection, File and Classification extensions, for v0.5.0 of the
+standard. STAC output validates against the official schemas
+(`test_pystac_schema_validation` passes with network). The items below are the
+remaining work plus decisions the team should confirm.
 
 ## 1. Mappings the first encoder had that are not ported yet
 
@@ -17,10 +17,6 @@ record needs it:
 - `processing[]` -> `processing:lineage`/`:datetime`/`:software`, plus
   `rel=processing-expression` and `rel=derived_from` links.
 - Extra `locations[]` -> Alternate Assets extension.
-- `spatial.crs` -> `proj:code` on assets.
-- `file_size` -> `file:size`.
-- Variable `data_type` and `nodata` -> `raster:bands` on raster assets.
-- `citation` -> `sci:citation`, `related_publications` -> `sci:publications`.
 - `additional_links[]` and `describedby` sidecars -> links.
 - `climate.scenarios`/`models` -> `summaries`.
 
@@ -71,3 +67,9 @@ Each is a `ponytail:` comment in the code, with the condition for lifting it:
 - A templated `file_index` slice carries no datacube or table description.
 - `file:checksum` from an inventory is not emitted.
 - Every collection hangs off the root. `parent` and version links come later.
+- `previous_version` is not linked. Superseded releases have to be published
+  first, as `<id>_<version>` (mapping-stac.md 7).
+- A `spatial.crs` that is an OGC CRS URI, PROJ or WKT string gets no
+  `proj:code`.
+- Classes inside a `bands` list are not schema-checked: the Classification
+  extension only knows `raster:bands` and the asset.

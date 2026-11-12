@@ -158,7 +158,10 @@ official STAC schemas (`test_pystac_schema_validation` passes with network).
 Implemented so far:
 
 - Core crosswalk: id, title, description, license, keywords, created and
-  updated dates, providers, DOI (`sci:doi`) and version.
+  updated dates, and providers (contacts of one organization merged).
+- Scientific: `doi`, `citation` and `related_publications` -> `sci:doi`,
+  `sci:citation` and `sci:publications`.
+- Version: `version` and `deprecated`.
 - **STAC output is a Collection** (per `spec/mapping-stac.md` §4.5): extent
   (spatial bbox + temporal interval) and collection-level `cgiar-cdh:*`
   fields, including `series`, `funding`, `spatial.geography` and the scalar
@@ -171,6 +174,14 @@ Implemented so far:
   dimension's `step`.
 - Table: structures with no grid -> `table:columns` and
   `table:primary_geometry`.
+- Projection: `spatial.crs` -> `proj:code` on data assets and Items, when it
+  is an authority code such as `EPSG:4326`.
+- File: `file_size` -> `file:size` in whole bytes (units are powers of 1000).
+- Bands: on raster files, variable `data_type`, `nodata` and `unit` -> the
+  STAC 1.1 band fields. A file of one variable states them on the asset; a
+  file of several gets a `bands` list.
+- Classification: integer `variables[].categories` ->
+  `classification:classes`, beside the band fields.
 - Reduced-precision dates expand to full RFC 3339 (inclusive period end).
 
 Not mapped yet: see [`ROADMAP.md`](ROADMAP.md) §1.
