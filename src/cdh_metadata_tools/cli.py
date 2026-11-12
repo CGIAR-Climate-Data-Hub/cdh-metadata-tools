@@ -39,7 +39,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--schema-file",
         type=Path,
         default=None,
-        help="local CDH JSON Schema to validate against (optional)",
+        help="local CDH JSON Schema to validate against; defaults to the "
+        "published schema for the record's version, which needs network",
     )
 
     p_gen = sub.add_parser("generate", help="convert a record to a target format")

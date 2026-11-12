@@ -1,21 +1,43 @@
 """Validate an authoring document against the CDH JSON Schema.
 
 The canonical schemas live in the ``cdh-metadata-standard`` repo and are
-published at versioned URLs
-(``https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.2.0/...``).
-For offline/CI use, point ``schema_path`` at a local copy (e.g. a vendored
-``spec/schemas/`` tree). ``referencing`` resolves the ``$ref`` graph between
-the core schema, profile and extensions.
+published at versioned URLs. The bundled profile is self-contained, so one
+download per release of the standard is all a check needs.
 """
 
 from __future__ import annotations
 
 import json
+from functools import cache
 from pathlib import Path
 from typing import Any
+from urllib.request import urlopen
 
-# Schema version this tool targets. Bump in lockstep with the standard.
-CDH_SCHEMA_VERSION = "v0.2.0"
+import jsonschema
+from jsonschema.exceptions import best_match, relevance
+
+SPEC_URL = "https://cgiar-climate-data-hub.github.io/cdh-metadata-standard"
+
+
+class FetchError(Exception):
+    """A download a record depends on failed.
+
+    This stops a build. The cause may be the network, so carrying on would
+    publish a catalog with parts missing for no fault of the record.
+    """
+
+
+@cache
+def load_schema(version: str, schema_path: str | Path | None = None) -> dict[str, Any]:
+    """The bundled CDH profile for one release, published or from a local copy."""
+    if schema_path is not None:
+        return json.loads(Path(schema_path).read_text(encoding="utf-8"))
+    url = f"{SPEC_URL}/{version}/schemas/profiles/cdh.schema.bundled.json"
+    try:
+        with urlopen(url, timeout=30) as response:
+            return json.load(response)
+    except OSError as error:
+        raise FetchError(f"cannot fetch the schema for {version}: {error}") from None
 
 
 def validate_record(
@@ -23,22 +45,16 @@ def validate_record(
 ) -> list[str]:
     """Return a list of human-readable validation errors (empty == valid).
 
-    If ``schema_path`` is ``None`` no JSON Schema check is performed and an
-    empty list is returned; callers should still rely on model parsing for
-    basic structural guarantees.
+    The record is checked against the release it names in
+    ``cdh_schema_version``. The schema is the only record model, so the format
+    modules rely on this check. Errors come most relevant first.
     """
-    if schema_path is None:
-        return []
-
-    import jsonschema
-
-    schema = json.loads(Path(schema_path).read_text(encoding="utf-8"))
-    validator_cls = jsonschema.validators.validator_for(schema)
-    validator_cls.check_schema(schema)
-    validator = validator_cls(schema)
-
-    errors = []
-    for err in sorted(validator.iter_errors(mcf), key=lambda e: list(e.path)):
-        location = "/".join(str(p) for p in err.path) or "<root>"
-        errors.append(f"{location}: {err.message}")
-    return errors
+    # ponytail: schema only. The standard's cross-field checks run in its CI
+    schema = load_schema(mcf["cdh_schema_version"], schema_path)
+    validator = jsonschema.validators.validator_for(schema)(schema)
+    errors = sorted(validator.iter_errors(mcf), key=relevance, reverse=True)
+    # best_match picks the failing branch of an anyOf. The message is cut
+    # because jsonschema can print the whole record in it
+    causes = [best_match([error]) for error in errors]
+    lines = [f"{cause.json_path}: {cause.message[:300]}" for cause in causes]
+    return list(dict.fromkeys(lines))  # an allOf can report one fault many times

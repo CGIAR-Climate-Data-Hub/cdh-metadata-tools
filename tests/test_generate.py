@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from cdh_metadata_tools.io import read_mcf
+from cdh_metadata_tools.io import load, read_mcf
 from cdh_metadata_tools.model import CDHRecord
 from cdh_metadata_tools.schemas import SCHEMAS, get_schema
 from cdh_metadata_tools.schemas.stac import STACOutputSchema
@@ -201,3 +201,22 @@ def test_pystac_schema_validation(mapspam: CDHRecord) -> None:
         validate_dict(col)
     except pystac.validation.stac_validator.GetSchemaError:
         pytest.skip("STAC schema hosts unreachable (offline)")
+
+
+def test_invalid_record_is_reported_in_one_line(tmp_path, monkeypatch) -> None:
+    schema = {
+        "type": "object",
+        "properties": {"id": {"type": "string", "pattern": "^[a-z-]+$"}},
+    }
+    monkeypatch.setattr(
+        "cdh_metadata_tools.validation.load_schema", lambda version, path=None: schema
+    )
+    path = tmp_path / "bad.yaml"
+    path.write_text("cdh_schema_version: v0.5.0\nid: Bad_Id\n")
+    with pytest.raises(ValueError) as error:
+        load(path)
+    assert str(error.value) == f"{path}: $.id: 'Bad_Id' does not match '^[a-z-]+$'"
+
+    path.write_text("just: text\n")
+    with pytest.raises(ValueError, match="not a CDH record"):
+        load(path)

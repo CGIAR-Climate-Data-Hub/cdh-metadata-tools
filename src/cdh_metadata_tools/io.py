@@ -7,15 +7,29 @@ from typing import Any
 
 import yaml
 
+from cdh_metadata_tools.validation import validate_record
+
 
 def read_mcf(path: str | Path) -> dict[str, Any]:
     """Read a CDH authoring YAML file into a plain dict.
 
     ``mcf`` ("metadata control file") is the pygeometa term we borrow for the
-    raw authoring document, before it is parsed into the typed model.
+    raw authoring document, before it is checked against the schema.
     """
     text = Path(path).read_text(encoding="utf-8")
     data = yaml.safe_load(text)
-    if not isinstance(data, dict):
-        raise ValueError(f"{path}: expected a YAML mapping at the top level")
+    if not isinstance(data, dict) or "cdh_schema_version" not in data:
+        raise ValueError(f"{path}: not a CDH record, it has no cdh_schema_version")
     return data
+
+
+def load(path: str | Path) -> dict[str, Any]:
+    """Read a record and check it against the schema release it names.
+
+    Raises ValueError naming the file, the field, and the problem, or
+    FetchError if the schema cannot be downloaded.
+    """
+    record = read_mcf(path)
+    if errors := validate_record(record):
+        raise ValueError(f"{path}: {errors[0]}")
+    return record
