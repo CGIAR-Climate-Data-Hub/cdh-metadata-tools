@@ -17,7 +17,9 @@ record needs it:
 - `processing[]` -> `processing:lineage`/`:datetime`/`:software`, plus
   `rel=processing-expression` and `rel=derived_from` links.
 - Extra `locations[]` -> Alternate Assets extension.
-- `additional_links[]` and `describedby` sidecars -> links.
+- `describedby` sidecars -> links.
+- `additional_links[]` entries that name another record by `id`. Entries with a
+  `url` are mapped.
 - `climate.scenarios`/`models` -> `summaries`.
 
 ## 2. A record with no bbox

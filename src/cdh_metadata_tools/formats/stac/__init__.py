@@ -81,6 +81,21 @@ def to_collection(record: dict) -> pystac.Collection:
         # ponytail: `previous_version` needs superseded releases published first
         release.deprecated = record.get("deprecated")
 
+    for link in record.get("additional_links", []):
+        # ponytail: a link naming another record by `id` waits until ids resolve to URLs
+        if "url" in link:
+            extra = (
+                {"description": link["description"]} if "description" in link else {}
+            )
+            collection.add_link(
+                pystac.Link(
+                    link["rel"],
+                    link["url"],
+                    title=link.get("title"),
+                    extra_fields=extra,
+                )
+            )
+
     data = record.get("data", [])
     for entry in data:
         _add_indexes(collection, record, entry)

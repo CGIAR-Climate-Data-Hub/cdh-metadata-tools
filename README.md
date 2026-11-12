@@ -162,6 +162,8 @@ Implemented so far:
 - Scientific: `doi`, `citation` and `related_publications` -> `sci:doi`,
   `sci:citation` and `sci:publications`.
 - Version: `version` and `deprecated`.
+- Links: `additional_links[]` entries with a `url`, carrying `rel`, `title`
+  and `description`.
 - **STAC output is a Collection** (per `spec/mapping-stac.md` §4.5): extent
   (spatial bbox + temporal interval) and collection-level `cgiar-cdh:*`
   fields, including `series`, `funding`, `spatial.geography` and the scalar

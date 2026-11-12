@@ -254,6 +254,27 @@ def test_version_and_deprecated():
     assert "deprecated" not in convert(RECORD | {"version": "v1"})
 
 
+def test_additional_links_with_a_url_are_carried():
+    links = [
+        {
+            "rel": "about",
+            "url": "https://example.org",
+            "title": "Site",
+            "description": "Why",
+        },
+        {"rel": "related", "id": "other-record", "title": "Another record"},
+    ]
+    out = convert(RECORD | {"additional_links": links})
+    assert [link for link in out["links"] if link["rel"] in ("about", "related")] == [
+        {
+            "rel": "about",
+            "href": "https://example.org",
+            "title": "Site",
+            "description": "Why",
+        }
+    ]
+
+
 def test_open_ended_period():
     out = convert(RECORD | {"temporal": {"start_date": "2024-02", "end_date": None}})
     assert out["extent"]["temporal"]["interval"] == [["2024-02-01T00:00:00Z", None]]
