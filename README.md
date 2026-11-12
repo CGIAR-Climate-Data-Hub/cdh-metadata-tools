@@ -77,6 +77,7 @@ src/cdh_metadata_tools/
       template.py   # expands an href_template into its files
       items.py      # templated, inventoried and per-area entries as Items
       structures.py # dimensions and variables as datacube or table fields
+      processing.py # processing steps as fields and provenance links
       common.py     # date, bbox and lookup helpers the others share
       catalog.py    # build(), the static catalog builder
 examples/           # sample record
@@ -188,6 +189,11 @@ Implemented so far:
   file of several gets a `bands` list.
 - Classification: integer `variables[].categories` ->
   `classification:classes`, beside the band fields.
+- Processing: the `source` step -> `processing:lineage`, `:datetime` and
+  `:software` on the first producer in `providers`. Later steps go on each
+  asset that names them in `processing_steps`. Every `code.url` is a
+  `processing-expression` link and every `derived_from` url a `derived_from`
+  link, carrying their versions.
 - Reduced-precision dates expand to full RFC 3339 (inclusive period end).
 
 Not mapped yet: see [`ROADMAP.md`](ROADMAP.md) §1.

@@ -20,6 +20,7 @@ from .common import (
     kind,
     period,
 )
+from .processing import add_provenance
 from .structures import describe
 from .template import expand, structures_of
 
@@ -133,6 +134,7 @@ def to_collection(record: dict) -> pystac.Collection:
         # Read them back: pystac only lets a definition the Collection owns declare an extension
         for name, definition in collection.item_assets.items():
             describe(definition, record, shared[name])
+    add_provenance(collection, record)
     return collection
 
 

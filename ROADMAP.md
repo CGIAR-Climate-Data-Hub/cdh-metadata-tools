@@ -1,8 +1,8 @@
 # Roadmap / suggested issues
 
 The STAC format covers the core crosswalk plus the Datacube, Table, Scientific,
-Version, Projection, File, Classification, Alternate Assets and Contacts
-extensions, for v0.5.0 of the standard. STAC output validates against the
+Version, Projection, File, Classification, Alternate Assets, Contacts and
+Processing extensions, for v0.5.0 of the standard. STAC output validates against the
 official schemas (`test_pystac_schema_validation` passes with network). The
 items below are the remaining work plus decisions the team should confirm.
 
@@ -13,8 +13,8 @@ The schema-driven format in `formats/stac/` does not yet. Port each one as a
 record needs it:
 
 - `cdh.domain`, `commodities` and linked keywords -> Themes extension.
-- `processing[]` -> `processing:lineage`/`:datetime`/`:software`, plus
-  `rel=processing-expression` and `rel=derived_from` links.
+- `processing[].derived_from[]` entries that name another record by `id`.
+  Entries with a `url` are mapped.
 - `describedby` sidecars -> links.
 - `additional_links[]` entries that name another record by `id`. Entries with a
   `url` are mapped.

@@ -333,6 +333,72 @@ def test_other_locations_become_alternates(tmp_path):
     assert "alternate" not in convert(RECORD)["assets"]["store"]
 
 
+def test_processing_steps_and_provenance_links():
+    steps = [
+        {
+            "id": "source",
+            "description": "Original release.",
+            "date": "2026-04-22",
+            "code": {"url": "https://github.com/org/model", "version": "v1"},
+            "derived_from": [
+                {
+                    "url": "https://example.org/src",
+                    "title": "Source",
+                    "version": "v2r2",
+                },
+                {"id": "another-record"},
+            ],
+        },
+        {"id": "optimize", "description": "Rewritten as Zarr.", "date": "2026-07-07"},
+        {
+            "id": "tile",
+            "description": "Cut into tiles.",
+            "code": {"url": "https://x.org/t"},
+        },
+    ]
+    store, days, maps = RECORD["data"]
+    record = RECORD | {
+        "processing": steps,
+        "data": [
+            store | {"processing_steps": ["source", "optimize"]},
+            days | {"processing_steps": ["source", "optimize", "tile"]},
+            maps | {"processing_steps": ["source"]},
+        ],
+    }
+    out = convert(record)
+    assert any("processing" in uri for uri in out["stac_extensions"])
+    # The source step describes the whole record, on the producer
+    assert out["providers"][0] | {"roles": 0} == {
+        "name": "Org",
+        "roles": 0,
+        "processing:lineage": "Original release.",
+        "processing:datetime": "2026-04-22T00:00:00Z",
+        "processing:software": {"model": "v1"},
+    }
+    # Later steps go on the assets that name them
+    store = out["assets"]["store"]
+    assert store["processing:lineage"] == "Rewritten as Zarr."
+    assert store["processing:datetime"] == "2026-07-07T00:00:00Z"
+    days = out["item_assets"]["days"]
+    assert days["processing:lineage"] == "Rewritten as Zarr.\n\nCut into tiles."
+    assert "processing:lineage" not in out["item_assets"]["maps"]
+    links = [link for link in out["links"] if link["rel"] != "cite-as"]
+    assert links == [
+        {
+            "rel": "processing-expression",
+            "href": "https://github.com/org/model",
+            "cgiar-cdh:code_version": "v1",
+        },
+        {
+            "rel": "derived_from",
+            "href": "https://example.org/src",
+            "title": "Source",
+            "cgiar-cdh:source_version": "v2r2",
+        },
+        {"rel": "processing-expression", "href": "https://x.org/t"},
+    ]
+
+
 def test_open_ended_period():
     out = convert(RECORD | {"temporal": {"start_date": "2024-02", "end_date": None}})
     assert out["extent"]["temporal"]["interval"] == [["2024-02-01T00:00:00Z", None]]
