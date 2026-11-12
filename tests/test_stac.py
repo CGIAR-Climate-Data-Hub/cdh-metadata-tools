@@ -248,6 +248,12 @@ def test_citation_and_publications():
     assert "sci:citation" not in convert(RECORD)
 
 
+def test_version_and_deprecated():
+    out = convert(RECORD | {"version": 2, "deprecated": True})
+    assert (out["version"], out["deprecated"]) == ("2", True)
+    assert "deprecated" not in convert(RECORD | {"version": "v1"})
+
+
 def test_open_ended_period():
     out = convert(RECORD | {"temporal": {"start_date": "2024-02", "end_date": None}})
     assert out["extent"]["temporal"]["interval"] == [["2024-02-01T00:00:00Z", None]]

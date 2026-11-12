@@ -75,8 +75,11 @@ def to_collection(record: dict) -> pystac.Collection:
         if publications:
             # Written directly: pystac's Publication emits `citation: null` for a bare DOI
             collection.extra_fields["sci:publications"] = publications
-    if version := record.get("version"):
-        VersionExtension.ext(collection, add_if_missing=True).version = str(version)
+    if "version" in record or "deprecated" in record:
+        release = VersionExtension.ext(collection, add_if_missing=True)
+        release.version = str(record["version"]) if "version" in record else None
+        # ponytail: `previous_version` needs superseded releases published first
+        release.deprecated = record.get("deprecated")
 
     data = record.get("data", [])
     for entry in data:
