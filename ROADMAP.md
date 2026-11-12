@@ -63,6 +63,10 @@ Each is a `NOTE:` comment in the code, with the condition for lifting it:
 - Several bboxes: 2D only, and a box crossing the antimeridian is not handled.
 - Sub-daily time axes are not enumerated from `extent` + `step`.
 - A templated `file_index` slice carries no datacube or table description.
+- A templated `file_index` slice, and a file that nothing dates, carry no
+  `cgiar-cdh:partition`. `mapping-stac.md` 5.4 asks for it, but the v0.5.0
+  encoding schema forbids the field on any Collection asset. The standard has
+  to settle which is right.
 - `file:checksum` from an inventory is not emitted.
 - Every collection hangs off the root. `parent` and version links come later.
 - `previous_version` is not linked. Superseded releases have to be published

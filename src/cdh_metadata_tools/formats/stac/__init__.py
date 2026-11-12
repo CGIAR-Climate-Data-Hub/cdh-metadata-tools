@@ -24,7 +24,7 @@ from .common import (
 )
 from .processing import add_provenance
 from .structures import describe
-from .template import expand, structures_of
+from .template import File, expand, structures_of
 
 log = logging.getLogger(__name__)
 
@@ -129,8 +129,13 @@ def to_collection(record: dict) -> pystac.Collection:
     data = record.get("data", [])
     for entry in data:
         _add_indexes(collection, record, entry)
-        if kind(entry) == "asset":
-            describe(_add_asset(collection, entry), record, entry)
+        match kind(record, entry):
+            case "asset":
+                describe(_add_asset(collection, entry), record, entry)
+            case "files":
+                for file in _expanded(record, entry, entry["href_template"]):
+                    asset = _add_asset(collection, entry, file)
+                    describe(asset, record, entry, file.coords.get("variable"))
     for entry in record.get("additional_assets", []):
         asset = _add_asset(collection, entry)
         # A sidecar that documents the data is also a link, so a client can follow it
@@ -141,7 +146,9 @@ def to_collection(record: dict) -> pystac.Collection:
             collection.add_link(link)
 
     # An entry published as Items (items.py) is described once, as the asset its Items share
-    shared = {entry["name"]: entry for entry in data if kind(entry) in ITEM_KINDS}
+    shared = {
+        entry["name"]: entry for entry in data if kind(record, entry) in ITEM_KINDS
+    }
     if shared:
         definitions: dict[str, pystac.ItemAssetDefinition | dict[str, Any]] = {
             name: pystac.ItemAssetDefinition.create(
@@ -160,19 +167,26 @@ def to_collection(record: dict) -> pystac.Collection:
     return collection
 
 
-def _add_asset(collection: pystac.Collection, entry: dict) -> pystac.Asset:
-    """Add a data or additional entry as a Collection asset (mapping 5.1)."""
+def _add_asset(
+    collection: pystac.Collection, entry: dict, file: File | None = None
+) -> pystac.Asset:
+    """Add a data or additional entry as a Collection asset (mapping 5.1).
+
+    `file` is one file of a templated entry, which is added under the entry's name and its own.
+    """
+    path = file.href if file else ""
+    name = f"{entry['name']}-{file.key}" if file else entry["name"]
     asset = pystac.Asset(
-        href=entry["locations"][0]["url"],
+        href=entry["locations"][0]["url"] + path,
         # An entry has no title of its own. Its name is the label its author chose
-        title=entry["name"],
+        title=name,
         description=entry.get("description"),
         media_type=entry.get("media_type"),
         roles=entry.get("roles", ["data"]),
     )
-    collection.add_asset(entry["name"], asset)
+    collection.add_asset(name, asset)
     add_file_size(asset, entry)
-    add_alternates(asset, entry["locations"])
+    add_alternates(asset, entry["locations"], path)
     return asset
 
 
@@ -234,16 +248,20 @@ def _add_indexes(collection: pystac.Collection, record: dict, entry: dict) -> No
             if index["format"] != "cdh-inventory":
                 describe(asset, record, entry)
             continue
-        # A templated index is one file per slice. NOTE: a slice is not described yet
-        try:
-            files = expand(index["href_template"], structures_of(record, entry))
-        except ValueError as error:
-            log.warning(
-                "%s: skipped an index of '%s': %s", record["id"], entry["name"], error
-            )
-            continue
-        for file in files:
+        # A templated index is one file per slice. NOTE: a slice is not described yet,
+        # and its key alone says which slice it is: the CDH encoding schema forbids
+        # `cgiar-cdh:partition` on a Collection asset, though mapping 5.4 asks for it
+        for file in _expanded(record, entry, index["href_template"]):
             _add_index(collection, f"{name}-{file.key}", index, file.href)
+
+
+def _expanded(record: dict, entry: dict, template: str) -> list[File]:
+    """The files a template lists. One that cannot be expanded is skipped with a warning."""
+    try:
+        return expand(template, structures_of(record, entry))
+    except ValueError as error:
+        log.warning("%s: skipped files of '%s': %s", record["id"], entry["name"], error)
+        return []
 
 
 def _add_index(

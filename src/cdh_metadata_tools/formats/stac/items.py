@@ -71,7 +71,7 @@ def to_items(
 def _files(record: dict, entry: dict, folder: Path) -> list[File]:
     """The files of an entry that is published as Items. Empty for any other entry."""
     base = entry["locations"][0]["url"] if entry.get("locations") else ""
-    match kind(entry):
+    match kind(record, entry):
         case "template":
             files = expand(entry["href_template"], structures_of(record, entry))
             return [file._replace(href=base + file.href) for file in files]
@@ -188,18 +188,15 @@ def _item(
     for file in files:
         # Each asset states the one value it holds. A lone asset's position is already
         # the Item's partition, so it is not repeated.
-        position = {
-            name: values[0] for name, values in file.coords.items() if len(values) == 1
-        }
         asset = pystac.Asset(
             file.href, media_type=entry.get("media_type"), roles=["data"]
         )
-        if position and len(files) > 1:
-            asset.extra_fields["cgiar-cdh:partition"] = position
+        if file.position and len(files) > 1:
+            asset.extra_fields["cgiar-cdh:partition"] = file.position
         item.add_asset(entry["name"] if time_axis else file.key, asset)
         # An inventory lists its own hrefs. Any other file sits under each location,
         # and `file_size` is the size of one file (standard.md 5.7)
-        if kind(entry) != "inventory":
+        if kind(record, entry) != "inventory":
             add_file_size(asset, entry)
             path = file.href.removeprefix(entry["locations"][0]["url"])
             add_alternates(asset, entry["locations"], path)

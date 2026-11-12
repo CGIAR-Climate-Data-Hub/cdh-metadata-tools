@@ -99,7 +99,10 @@ function. Nothing else needs to change: the CLI lists whatever is in `formats/`.
   asset per file.
 - An entry with its own `spatial` and a single file gives one Item.
 - Each `file_index` is a Collection asset. Only a `cdh-inventory` is read to
-  make Items.
+  make Items. A `stac-geoparquet` index is also linked with `rel=items`.
+- An Item must have a time. Files that nothing dates, in a record with no
+  closed `temporal` and not split on a time axis, are Collection assets, one
+  per file.
 
 An entry whose Items cannot be worked out is skipped with a warning. The rest
 of the record is still published.

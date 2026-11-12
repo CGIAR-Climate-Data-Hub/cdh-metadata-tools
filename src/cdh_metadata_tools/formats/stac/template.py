@@ -13,9 +13,13 @@ class File(NamedTuple):
 
     key: str  # unique within the entry; used in Item ids and asset keys
     href: str  # relative to the entry's location until the caller joins the two
-    coords: dict[
-        str, list
-    ]  # the values the file holds on each axis the files are split on
+    # the values the file holds on each axis the files are split on
+    coords: dict[str, list]
+
+    @property
+    def position(self) -> dict:
+        """The one value the file holds on each axis. An axis it spans is left out."""
+        return {name: held[0] for name, held in self.coords.items() if len(held) == 1}
 
 
 def structures_of(record: dict, entry: dict) -> list[dict]:

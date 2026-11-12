@@ -12,25 +12,39 @@ from pystac.extensions.file import FileExtension
 
 from cdh_metadata_tools.validation import SPEC_URL
 
+from .template import TOKEN, structures_of
+
 # The kinds of data entry that are published as Items. See `kind`
 ITEM_KINDS = {"template", "inventory", "footprint"}
 
 
-def kind(entry: dict) -> str:
+def kind(record: dict, entry: dict) -> str:
     """How a data entry is published (mapping-stac.md 5.1, 5.2, 5.4).
 
     - "template": an `href_template` lists its files. Published as Items.
     - "inventory": a `cdh-inventory` CSV lists its files. Published as Items.
     - "footprint": one file with its own `spatial`. Published as one Item.
+    - "files": an `href_template` lists its files, but nothing dates them. An Item must
+      have a time and none is invented, so each file is a Collection asset.
     - "index": only index files, such as a VRT, open it. They are Collection assets.
     - "asset": one file or store. A Collection asset.
     """
+    dated = all(interval(record))
     if "href_template" in entry:
-        return "template"
+        tokens = {name for name, _ in TOKEN.findall(entry["href_template"])}
+        temporal = {
+            dimension["name"]
+            for structure in structures_of(record, entry)
+            for dimension in structure.get("dimensions", [])
+            if dimension["type"] == "temporal"
+        }
+        # Files split on a time axis date themselves
+        return "template" if dated or tokens & temporal else "files"
     if "file_index" in entry:
         formats = [index["format"] for index in entry["file_index"]]
+        # NOTE: an inventory is taken to date its files. Checking needs the record's folder
         return "inventory" if "cdh-inventory" in formats else "index"
-    return "footprint" if "spatial" in entry else "asset"
+    return "footprint" if "spatial" in entry and dated else "asset"
 
 
 def cdh_extension(record: dict) -> str:

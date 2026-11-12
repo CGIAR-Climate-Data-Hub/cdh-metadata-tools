@@ -35,7 +35,10 @@ class Datacube(DatacubeExtension):
 
 
 def describe(
-    target: pystac.Asset | pystac.ItemAssetDefinition, record: dict, entry: dict
+    target: pystac.Asset | pystac.ItemAssetDefinition,
+    record: dict,
+    entry: dict,
+    held: list | None = None,
 ) -> None:
     """Add the fields that describe what a data entry holds: a datacube or a table.
 
@@ -43,6 +46,7 @@ def describe(
     structures go there. Otherwise it is a table. Nothing is added when it has no structures.
     Every entry also gets the record's `proj:code` and its own processing steps, and a
     raster file its band fields.
+    `held` names the variables one file of the entry holds, when its files are split on them.
     `target` must already belong to its Collection, so pystac can declare the extension there.
     """
     structures = structures_of(record, entry)
@@ -56,7 +60,7 @@ def describe(
     if code := proj_code(record):
         ProjectionExtension.ext(target, add_if_missing=True).code = code
     if isinstance(target, pystac.Asset):
-        add_bands(target, record, entry)
+        add_bands(target, record, entry, held)
     add_steps(target, record, entry)
 
 

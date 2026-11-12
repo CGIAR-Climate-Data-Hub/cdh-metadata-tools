@@ -504,6 +504,25 @@ def test_time_axis_gives_one_item_per_file(tmp_path):
     assert len([i for i in items if i.startswith("demo-days-")]) == 4
 
 
+def test_files_nothing_dates_are_collection_assets(tmp_path):
+    record = {key: value for key, value in RECORD.items() if key != "temporal"}
+    out = convert(record)
+    # `maps` is split on crop and variable only, and the record has no time to give an Item
+    assert list(out["assets"]) == [
+        "store",
+        "maps-maiz-area",
+        "maps-maiz-yield",
+        "maps-rice-area",
+        "maps-rice-yield",
+    ]
+    rice = out["assets"]["maps-rice-yield"]
+    assert rice["href"] == "https://example.org/m/rice_yield.tif"
+    # `days` is split on a time axis, so its files date themselves and stay Items
+    assert list(out["item_assets"]) == ["days"]
+    items = items_of(record, tmp_path)
+    assert len(items) == 4 and all(item.startswith("demo-days-") for item in items)
+
+
 def test_other_axes_stay_in_one_item(tmp_path):
     maps = items_of(RECORD, tmp_path)["demo-maps"]
     assert list(maps["assets"]) == [
