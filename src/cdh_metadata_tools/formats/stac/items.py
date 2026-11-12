@@ -12,10 +12,19 @@ from pathlib import Path, PurePosixPath
 from urllib.request import urlopen
 
 import pystac
+from pystac.extensions.projection import ProjectionExtension
 
 from cdh_metadata_tools.validation import FetchError
 
-from .common import cdh_extension, footprint, get, interval, kind, period
+from .common import (
+    cdh_extension,
+    footprint,
+    get,
+    interval,
+    kind,
+    period,
+    proj_code,
+)
 from .template import File, expand, structures_of
 
 log = logging.getLogger(__name__)
@@ -170,6 +179,9 @@ def _item(
         properties=properties,
         stac_extensions=[cdh_extension(record)],
     )
+    # Raster loaders read the projection from the Item, not from the Collection
+    if code := proj_code(record):
+        ProjectionExtension.ext(item, add_if_missing=True).code = code
     for file in files:
         # Each asset states the one value it holds. A lone asset's position is already
         # the Item's partition, so it is not repeated.

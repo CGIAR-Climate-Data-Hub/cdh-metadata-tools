@@ -1,6 +1,7 @@
 """Small helpers shared by the Collection, Item, and structure mappings."""
 
 import calendar
+import re
 from datetime import UTC, datetime
 
 from cdh_metadata_tools.validation import SPEC_URL
@@ -37,6 +38,13 @@ def get(record: dict, path: str):
     for key in path.split("."):
         value = value.get(key) if isinstance(value, dict) else None
     return value
+
+
+def proj_code(record: dict) -> str | None:
+    """`spatial.crs` when it is an authority code, such as EPSG:4326."""
+    crs = get(record, "spatial.crs") or ""
+    # ponytail: an OGC CRS URI, PROJ or WKT string is skipped; add when a record uses one
+    return crs if re.fullmatch(r"[A-Za-z]+:\w+", crs) else None
 
 
 def period(value) -> tuple[datetime, datetime]:

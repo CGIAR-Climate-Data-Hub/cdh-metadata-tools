@@ -4,10 +4,11 @@ import math
 
 import pystac
 from pystac.extensions.datacube import DatacubeExtension, Dimension, Variable
+from pystac.extensions.projection import ProjectionExtension
 from pystac.extensions.table import Column, TableExtension
 from pystac.utils import datetime_to_str
 
-from .common import footprint, interval, period
+from .common import footprint, interval, period, proj_code
 from .template import structures_of
 
 # The only `data_type` values the datacube extension accepts
@@ -36,6 +37,7 @@ def describe(
 
     An entry holding any structure with a gridded x/y axis is a datacube, and all its
     structures go there. Otherwise it is a table. Nothing is added when it has no structures.
+    Every entry also gets the record's `proj:code`.
     `target` must already belong to its Collection, so pystac can declare the extension there.
     """
     structures = structures_of(record, entry)
@@ -46,6 +48,8 @@ def describe(
         _cube(target, structures, record, footprint(record, entry))
     else:
         _table(target, structures)
+    if code := proj_code(record):
+        ProjectionExtension.ext(target, add_if_missing=True).code = code
 
 
 def _cube(target, structures: list[dict], record: dict, box: list[float]) -> None:

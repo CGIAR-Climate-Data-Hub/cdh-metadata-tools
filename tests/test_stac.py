@@ -141,6 +141,19 @@ def test_table_fields_describe_entries_without_a_grid():
     assert maps["table:primary_geometry"] == "geom"
 
 
+def test_crs_code_goes_on_data_assets_and_items(tmp_path):
+    record = RECORD | {"spatial": RECORD["spatial"] | {"crs": "ESRI:54052"}}
+    out = convert(record)
+    assert out["assets"]["store"]["proj:code"] == "ESRI:54052"
+    assert out["item_assets"]["days"]["proj:code"] == "ESRI:54052"
+    assert items_of(record, tmp_path)["demo-maps"]["properties"]["proj:code"] == (
+        "ESRI:54052"
+    )
+    # A WKT or PROJ string is not a code
+    wkt = RECORD | {"spatial": RECORD["spatial"] | {"crs": 'PROJCRS["x"]'}}
+    assert "proj:code" not in convert(wkt)["assets"]["store"]
+
+
 def test_open_ended_period():
     out = convert(RECORD | {"temporal": {"start_date": "2024-02", "end_date": None}})
     assert out["extent"]["temporal"]["interval"] == [["2024-02-01T00:00:00Z", None]]
