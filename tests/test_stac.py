@@ -223,6 +223,31 @@ def test_integer_categories_become_classes(tmp_path):
     assert "classification:classes" not in out["assets"]["map"]
 
 
+def test_citation_and_publications():
+    citation = {
+        "authors": [{"family": "You", "given": "L."}, {"organization": "IFPRI"}],
+        "date": "2014",
+        "publisher": "Agricultural Systems",
+    }
+    record = RECORD | {
+        "citation": citation,
+        "related_publications": [
+            {"doi": "10.1/paper"},
+            {"citation": citation | {"title": "From census to grid."}},
+        ],
+    }
+    out = convert(record)
+    # The record's own title stands in when the citation has none
+    assert out["sci:citation"] == "You, L.; IFPRI (2014). Demo. Agricultural Systems"
+    assert out["sci:publications"] == [
+        {"doi": "10.1/paper"},
+        {
+            "citation": "You, L.; IFPRI (2014). From census to grid. Agricultural Systems"
+        },
+    ]
+    assert "sci:citation" not in convert(RECORD)
+
+
 def test_open_ended_period():
     out = convert(RECORD | {"temporal": {"start_date": "2024-02", "end_date": None}})
     assert out["extent"]["temporal"]["interval"] == [["2024-02-01T00:00:00Z", None]]

@@ -67,8 +67,14 @@ def to_collection(record: dict) -> pystac.Collection:
         extra_fields=_extra_fields(record),
         stac_extensions=[cdh_extension(record)],
     )
-    if doi := record.get("doi"):
-        ScientificExtension.ext(collection, add_if_missing=True).doi = doi
+    publications = _publications(record)
+    if "doi" in record or "citation" in record or publications:
+        sci = ScientificExtension.ext(collection, add_if_missing=True)
+        sci.doi = record.get("doi")
+        sci.citation = _citation(record.get("citation"), record.get("title"))
+        if publications:
+            # Written directly: pystac's Publication emits `citation: null` for a bare DOI
+            collection.extra_fields["sci:publications"] = publications
     if version := record.get("version"):
         VersionExtension.ext(collection, add_if_missing=True).version = str(version)
 
@@ -112,6 +118,37 @@ def _asset(entry: dict) -> pystac.Asset:
         media_type=entry.get("media_type"),
         roles=entry.get("roles", ["data"]),
     )
+
+
+def _publications(record: dict) -> list[dict]:
+    """`related_publications[]` as `sci:publications`. Each has a DOI, a citation, or both."""
+    publications = []
+    for publication in record.get("related_publications", []):
+        citation = _citation(publication.get("citation"))
+        fields = {"doi": publication.get("doi"), "citation": citation}
+        publications.append({key: value for key, value in fields.items() if value})
+    return publications
+
+
+def _citation(citation: dict | None, title: str | None = None) -> str | None:
+    """A structured citation as the one string the scientific extension takes.
+
+    `title` is the record's, used when the citation has none of its own.
+    """
+    if not citation:
+        return None
+    authors = "; ".join(
+        author.get("organization")
+        or ", ".join(filter(None, [author["family"], author.get("given")]))
+        for author in citation["authors"]
+    )
+    parts = [
+        f"{authors} ({citation['date']})",
+        citation.get("title") or title,
+        citation.get("publisher"),
+        citation.get("url"),
+    ]
+    return ". ".join(part.rstrip(".") for part in parts if part)
 
 
 def _extent(record: dict) -> pystac.Extent:
