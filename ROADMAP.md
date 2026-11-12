@@ -58,7 +58,7 @@ stay aligned.
 
 ## 7. Marked simplifications
 
-Each is a `ponytail:` comment in the code, with the condition for lifting it:
+Each is a `NOTE:` comment in the code, with the condition for lifting it:
 
 - Only the JSON Schema is checked. The standard's cross-field checks run in
   its own CI.

@@ -91,11 +91,11 @@ def to_collection(record: dict) -> pystac.Collection:
     if "version" in record or "deprecated" in record:
         release = VersionExtension.ext(collection, add_if_missing=True)
         release.version = str(record["version"]) if "version" in record else None
-        # ponytail: `previous_version` needs superseded releases published first
+        # NOTE: `previous_version` needs superseded releases published first
         release.deprecated = record.get("deprecated")
 
     for link in record.get("additional_links", []):
-        # ponytail: a link naming another record by `id` waits until ids resolve to URLs
+        # NOTE: a link naming another record by `id` waits until ids resolve to URLs
         if "url" in link:
             extra = (
                 {"description": link["description"]} if "description" in link else {}
@@ -209,7 +209,7 @@ def _add_indexes(collection: pystac.Collection, record: dict, entry: dict) -> No
             if index["format"] != "cdh-inventory":
                 describe(asset, record, entry)
             continue
-        # A templated index is one file per slice. ponytail: a slice is not described yet
+        # A templated index is one file per slice. NOTE: a slice is not described yet
         try:
             files = expand(index["href_template"], structures_of(record, entry))
         except ValueError as error:

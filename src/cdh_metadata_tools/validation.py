@@ -49,7 +49,7 @@ def validate_record(
     ``cdh_schema_version``. The schema is the only record model, so the format
     modules rely on this check. Errors come most relevant first.
     """
-    # ponytail: schema only. The standard's cross-field checks run in its CI
+    # NOTE: schema only. The standard's cross-field checks run in its CI
     schema = load_schema(record["cdh_schema_version"], schema_path)
     validator = jsonschema.validators.validator_for(schema)(schema)
     # "Unevaluated properties" lists every field once any other check fails, so it goes last

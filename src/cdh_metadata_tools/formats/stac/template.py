@@ -61,7 +61,7 @@ def axis_values(dimension: dict) -> list:
     first, last = dimension["extent"]
     step = re.fullmatch(r"P([1-9]\d*)([YMWD])", dimension.get("step", ""))
     if not step or len(first) > 10:
-        # ponytail: sub-daily axes are not enumerated; add when a record needs one
+        # NOTE: sub-daily axes are not enumerated; add when a record needs one
         raise ValueError(
             f"dimension '{dimension['name']}' has no whole-day step to enumerate"
         )

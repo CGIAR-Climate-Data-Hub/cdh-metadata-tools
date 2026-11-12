@@ -60,7 +60,7 @@ def build(
         except ValueError as error:
             log.warning("skipped %s", error)
             continue
-        # ponytail: every collection hangs off the root. `parent` and version links come later
+        # NOTE: every collection hangs off the root. `parent` and version links come later
         child = f"{url}/collection.json"
         root.add_link(
             pystac.Link("child", child, pystac.MediaType.JSON, record.get("title"))

@@ -90,7 +90,7 @@ def add_file_size(asset: pystac.Asset, entry: dict) -> None:
 def proj_code(record: dict) -> str | None:
     """`spatial.crs` when it is an authority code, such as EPSG:4326."""
     crs = get(record, "spatial.crs") or ""
-    # ponytail: an OGC CRS URI, PROJ or WKT string is skipped; add when a record uses one
+    # NOTE: an OGC CRS URI, PROJ or WKT string is skipped; add when a record uses one
     return crs if re.fullmatch(r"[A-Za-z]+:\w+", crs) else None
 
 
@@ -122,7 +122,7 @@ def bboxes(bbox) -> list[list[float]]:
         raise ValueError("no spatial.bbox")
     boxes = bbox if isinstance(bbox[0], list) else [bbox]
     if len(boxes) > 1:
-        # ponytail: 2D boxes only, and ignores antimeridian-crossing boxes
+        # NOTE: 2D boxes only, and ignores antimeridian-crossing boxes
         west, south, east, north = zip(*boxes, strict=True)
         boxes = [[min(west), min(south), max(east), max(north)], *boxes]
     return boxes

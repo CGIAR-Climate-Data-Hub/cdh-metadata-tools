@@ -102,7 +102,7 @@ def _inventory(url: str, base: str, folder: Path) -> list[File]:
     files = []
     for row in csv.DictReader(io.StringIO(text)):
         href = row.pop("href")
-        # ponytail: file:checksum (a multihash) is not emitted yet
+        # NOTE: file:checksum (a multihash) is not emitted yet
         row.pop("checksum", None)
         relative = href.removeprefix(base) if base else href.rsplit("/", 1)[-1]
         key = _slug(str(PurePosixPath(relative).with_suffix("")))
