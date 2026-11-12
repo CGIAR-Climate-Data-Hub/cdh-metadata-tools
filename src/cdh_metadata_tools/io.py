@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from cdh_metadata_tools.validation import validate_record
+from cdh_metadata_tools.validation import FetchError, validate_record
 
 
 def read_mcf(path: str | Path) -> dict[str, Any]:
@@ -30,6 +30,10 @@ def load(path: str | Path) -> dict[str, Any]:
     FetchError if the schema cannot be downloaded.
     """
     record = read_mcf(path)
-    if errors := validate_record(record):
+    try:
+        errors = validate_record(record)
+    except FetchError as error:
+        raise FetchError(f"{path}: {error}") from None
+    if errors:
         raise ValueError(f"{path}: {errors[0]}")
     return record
