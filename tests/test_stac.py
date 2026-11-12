@@ -133,6 +133,40 @@ def test_every_contact_is_carried_in_full():
     assert [p["roles"] for p in out["providers"]] == [["licensor"]]
 
 
+def test_themes_group_concepts_by_vocabulary():
+    vocab = "https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/vocab"
+    agrovoc = "https://agrovoc.fao.org/"
+    record = RECORD | {
+        "cdh": {"domain": ["soil", "climate"]},
+        "commodities": ["cereals"],
+        "keywords": [
+            "free text",
+            {
+                "term": "soil pH",
+                "scheme": agrovoc,
+                "uri": "http://aims.fao.org/c_34901",
+            },
+            {"term": "unlinked"},
+        ],
+    }
+    out = convert(record)
+    assert any("themes" in uri for uri in out["stac_extensions"])
+    assert out["themes"] == [
+        {
+            "scheme": f"{vocab}/domain.json",
+            "concepts": [{"id": "soil"}, {"id": "climate"}],
+        },
+        {"scheme": f"{vocab}/commodity.json", "concepts": [{"id": "cereals"}]},
+        {
+            "scheme": agrovoc,
+            "concepts": [{"id": "soil pH", "url": "http://aims.fao.org/c_34901"}],
+        },
+    ]
+    # Every keyword still reads as plain text
+    assert out["keywords"] == ["free text", "soil pH", "unlinked"]
+    assert "themes" not in convert(RECORD)
+
+
 def test_datacube_fields_describe_grids_only():
     out = convert(RECORD)
     days = out["item_assets"]["days"]

@@ -9,6 +9,8 @@ from pystac.extensions.scientific import ScientificExtension
 from pystac.extensions.version import VersionExtension
 from pystac.utils import datetime_to_str
 
+from cdh_metadata_tools.validation import SPEC_URL
+
 from .common import (
     ITEM_KINDS,
     add_alternates,
@@ -27,6 +29,9 @@ from .template import expand, structures_of
 log = logging.getLogger(__name__)
 
 PROVIDER_ROLES = {role.value for role in pystac.ProviderRole}
+
+# The CDH vocabularies are identified by their unversioned address
+VOCAB_URL = f"{SPEC_URL}/vocab"
 
 # Copied unchanged to `cgiar-cdh:<last path segment>`
 COPIED = (
@@ -57,6 +62,14 @@ class Contacts(ExtensionManagementMixin[pystac.Collection]):
         return "https://stac-extensions.github.io/contacts/v0.1.1/schema.json"
 
 
+class Themes(ExtensionManagementMixin[pystac.Collection]):
+    """Declares the Themes extension, which pystac does not ship."""
+
+    @classmethod
+    def get_schema_uri(cls) -> str:
+        return "https://stac-extensions.github.io/themes/v1.0.0/schema.json"
+
+
 def convert(record: dict) -> dict:
     """The record as a STAC Collection. Its Items come from `items.to_items`."""
     return to_collection(record).to_dict()
@@ -81,6 +94,9 @@ def to_collection(record: dict) -> pystac.Collection:
     if contacts := _contacts(record):
         collection.extra_fields["contacts"] = contacts
         Contacts.ensure_has_extension(collection, add_if_missing=True)
+    if themes := _themes(record):
+        collection.extra_fields["themes"] = themes
+        Themes.ensure_has_extension(collection, add_if_missing=True)
     publications = _publications(record)
     if "doi" in record or "citation" in record or publications:
         sci = ScientificExtension.ext(collection, add_if_missing=True)
@@ -280,6 +296,24 @@ def _contacts(record: dict) -> list[dict]:
             fields["links"] = [link]
         contacts.append(fields)
     return contacts
+
+
+def _themes(record: dict) -> list[dict]:
+    """`cdh.domain`, `commodities` and linked keywords as concepts, grouped by vocabulary."""
+    concepts: dict[str, list[dict]] = {}
+    for vocabulary, path in (("domain", "cdh.domain"), ("commodity", "commodities")):
+        for value in get(record, path) or []:
+            concepts.setdefault(f"{VOCAB_URL}/{vocabulary}.json", []).append(
+                {"id": value}
+            )
+    for keyword in record.get("keywords", []):
+        # A keyword with no `scheme` is free text, and stays in `keywords` only
+        if isinstance(keyword, dict) and "scheme" in keyword:
+            concept = {"id": keyword["term"]}
+            if "uri" in keyword:
+                concept["url"] = keyword["uri"]
+            concepts.setdefault(keyword["scheme"], []).append(concept)
+    return [{"scheme": scheme, "concepts": found} for scheme, found in concepts.items()]
 
 
 def _extra_fields(record: dict) -> dict:

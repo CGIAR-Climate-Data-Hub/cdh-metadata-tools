@@ -162,6 +162,8 @@ Implemented so far:
   updated dates, and providers (contacts of one organization merged).
 - Contacts: every `contact[]` entry in full -> `contacts[]`, with email,
   roles, and `orcid` or `ror` as `identifier`.
+- Themes: `cdh.domain`, `commodities` and keywords that name a `scheme` ->
+  `themes[]`, grouped by vocabulary.
 - Scientific: `doi`, `citation` and `related_publications` -> `sci:doi`,
   `sci:citation` and `sci:publications`.
 - Version: `version` and `deprecated`.
