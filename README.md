@@ -8,51 +8,77 @@ Inspired by the [pygeometa package](https://geopython.github.io/pygeometa/).
 ## How it works
 
 ```
-authoring YAML  ──read_mcf──▶  dict  ──CDHRecord.from_mcf──▶  typed model
-                                                                   │
-                                          BaseOutputSchema.write() ▼
+authoring YAML  ──read_mcf──▶  dict  ──validate_record──▶  checked dict
+                                                               │
+                                           formats.convert()   ▼
                                                            STAC JSON
 ```
 
 An authoring document (see `templates/full-standard.yaml` in
-`cdh-metadata-standard`) is parsed into a lenient typed model, then handed to a
-pluggable *output schema*. Each output schema implements the field mapping
-defined in the standard's [`spec/crosswalk.md`](https://github.com/CGIAR-Climate-Data-Hub/cdh-metadata-standard/blob/main/spec/crosswalk.md).
+`cdh-metadata-standard`) is read into a plain dict and checked against the CDH
+JSON Schema release it names in `cdh_schema_version`. The schema is the only
+record model. The checked dict is then handed to a pluggable *output format*.
+Each format implements the field mapping defined in the standard's
+[`spec/crosswalk.md`](https://github.com/CGIAR-Climate-Data-Hub/cdh-metadata-standard/blob/main/spec/crosswalk.md).
 
 ## Usage
 
 ```sh
 uv sync                                   # install
-uv run metadata-tools schemas             # list output formats
 uv run metadata-tools info      examples/example-dataset.yaml
 uv run metadata-tools validate  examples/example-dataset.yaml
-uv run metadata-tools generate  examples/example-dataset.yaml --schema stac
+uv run metadata-tools generate  examples/example-dataset.yaml --format stac
+uv run metadata-tools generate  examples/example-dataset.yaml --output collection.json
+
+# Build a static STAC catalog. Every collection is rebuilt on each run.
+uv run metadata-tools build ../catalog/records out --base-url https://example.org/stac --validate
 ```
+
+`generate` prints one record as a STAC Collection. `build` writes the whole
+catalog: the root, every Collection, and their Items.
+
+Reading a record downloads the schema for its version. `validate` takes
+`--schema-file` to check against a local copy instead.
 
 As a library:
 
 ```python
-from cdh_metadata_tools.io import read_mcf
-from cdh_metadata_tools.model import CDHRecord
-from cdh_metadata_tools.schemas import get_schema
+from cdh_metadata_tools.formats import convert
+from cdh_metadata_tools.io import load
 
-record = CDHRecord.from_mcf(read_mcf("examples/example-dataset.yaml"))
-print(get_schema("stac").write(record))
+record = load("examples/example-dataset.yaml")  # read and check
+convert(record, "stac")  # the Collection as a dict
+```
+
+For anything beyond serializing, work with the pystac objects directly:
+
+```python
+from pathlib import Path
+
+from cdh_metadata_tools.formats.stac import to_collection
+from cdh_metadata_tools.formats.stac.items import to_items
+
+collection = to_collection(record)  # a live pystac.Collection
+items = to_items(record, Path("examples"))  # the folder the record lives in
 ```
 
 ## Layout
 
 ```
 src/cdh_metadata_tools/
-  cli.py            # argparse CLI: schemas / info / validate / generate
-  io.py             # read authoring YAML
-  model.py          # CDHRecord pydantic model (internal representation)
+  cli.py            # argparse CLI: info / validate / generate / build
+  io.py             # read authoring YAML; load() also checks it
+  validation.py     # JSON Schema validation against the record's release
   report.py         # sanity report powering `info`
-  validation.py     # optional JSON Schema validation (jsonschema + referencing)
-  schemas/
-    base.py         # BaseOutputSchema ABC + geometry/themes/date helpers
-    stac.py         # STAC Collection encoder (+ Item expansion)
-    __init__.py     # SCHEMAS registry
+  formats/
+    __init__.py     # convert(record, fmt) and the FORMATS list
+    stac/
+      __init__.py   # the record-to-Collection mapping
+      template.py   # expands an href_template into its files
+      items.py      # templated, inventoried and per-area entries as Items
+      structures.py # dimensions and variables as datacube or table fields
+      common.py     # date, bbox and lookup helpers the others share
+      catalog.py    # build(), the static catalog builder
 examples/           # sample record
 tests/              # pytest (+ tests/data/mapspam2020.yaml real fixture)
 ```
@@ -61,46 +87,90 @@ See [`ROADMAP.md`](ROADMAP.md) for remaining work written up as suggested issues
 
 ## Adding an output format
 
-1. Subclass `BaseOutputSchema` (set `name`, `description`, implement `encode`).
-2. Register it in `schemas/__init__.py`'s `SCHEMAS` dict.
+Add `formats/<name>.py` (or a package) with a `convert(record: dict) -> dict`
+function. Nothing else needs to change: the CLI lists whatever is in `formats/`.
 
-DataPackage (Frictionless) is stubbed in the registry pending scope
-confirmation; it will need the `frictionless` dependency (`uv add frictionless`)
-and a mapping (the standard's crosswalk does not cover it yet).
+## How data entries become Items
+
+- A plain entry stays a Collection asset.
+- Files split on a time axis give one Item per file.
+- Files split on any other axis (crop, scenario, variable) share one Item, one
+  asset per file.
+- An entry with its own `spatial` and a single file gives one Item.
+- Each `file_index` is a Collection asset. Only a `cdh-inventory` is read to
+  make Items.
+
+An entry whose Items cannot be worked out is skipped with a warning. The rest
+of the record is still published.
+
+## The root catalog
+
+Nothing about a particular deployment is in the code. To set the root
+catalog's id, title, description, or extra links, write a normal STAC Catalog
+file and pass it with `--catalog`:
+
+```json
+{
+  "type": "Catalog",
+  "stac_version": "1.1.0",
+  "id": "my-hub",
+  "title": "My Data Hub",
+  "description": "Spatial datasets in My Data Hub",
+  "links": [{ "rel": "related", "href": "https://example.org/datasets", "title": "All datasets" }]
+}
+```
+
+`build` keeps everything in that file and rebuilds only the navigation links
+(`self`, `root`, `child`). Use absolute URLs in your own links. Without
+`--catalog`, a plain default root is written.
+
+## Links and hosting
+
+Links inside the catalog are relative, so `out` can be served from any host,
+or opened from disk, without rebuilding. Only the root catalog states its
+address, from `--base-url`. Build locally, then upload the folder with a tool
+such as `rclone`.
+
+`--absolute` writes every link as a full URL and gives every object a self
+link.
+
+## What build does on each run
+
+`build` rebuilds every collection on every run, so the output always matches
+the records. It keeps no state between runs. A collection whose record was
+deleted is removed.
+
+To upload only what changed, use a tool that compares file contents, such as
+`rclone sync --checksum`. A tool that compares timestamps would upload every
+file each time.
+
+Output layout: `<out>/<id>/collection.json` and
+`<out>/<id>/items/<item_id>.json`. A file beside a record is copied beside its
+collection only when the record points at it with a relative location, such as
+an inventory CSV.
+
+`--validate` checks every Collection and the first Item of each data entry.
 
 ## Status
 
-MVP. STAC output validates against the official STAC schemas
-(`test_pystac_schema_validation` passes with network). Implemented so far:
+MVP, targeting v0.5.0 of the standard. STAC output validates against the
+official STAC schemas (`test_pystac_schema_validation` passes with network).
+Implemented so far:
 
-- Core crosswalk (id, title, description, dates, license, keywords, access,
-  contacts/providers, citation, top-level or citation-level DOI, version,
-  links).
+- Core crosswalk: id, title, description, license, keywords, created and
+  updated dates, providers, DOI (`sci:doi`) and version.
 - **STAC output is a Collection** (per `spec/mapping-stac.md` §4.5): extent
-  (spatial bbox + temporal interval), providers, `summaries`
-  (`cgiar-cdh:scenarios`/`models`), collection-level `cgiar-cdh:*` and `themes`.
-- Assets with alternate locations (extra `locations[]` -> Alternate Assets).
-- Items generated from `data[]` entries with an `href_template` (one per token
-  combination; the reserved `{variable}` token expands over variable names).
-- Datacube (pinned to `datacube` v2.3.0, which validates Collections):
-  `dimensions` -> `cube:dimensions` (discrete `values` + temporal `step`),
-  `variables` -> `cube:variables` (each with a required `dimensions` list,
-  defaulting to `[]` when unauthored).
-- Classification: `classes[]` -> `classification:classes` on the relevant
-  `cube:variables` entry; a `describedby` sidecar asset yields a
-  `rel=describedby` link.
-- Raster: variable `data_type` (numpy-style) and asset `nodata` -> Raster
-  Extension `raster:bands` on raster assets (NOT inside `cube:variables`).
-- File: human sizes like `"500 MB"` are converted to integer bytes (decimal);
-  non-parseable sizes are omitted.
+  (spatial bbox + temporal interval) and collection-level `cgiar-cdh:*`
+  fields, including `series`, `funding`, `spatial.geography` and the scalar
+  `climate.*` fields.
+- Items generated from `data[]` entries with an `href_template`, a
+  `cdh-inventory`, or their own `spatial` (the reserved `{variable}` token
+  expands over variable names).
+- Datacube (declared as `datacube` v2.3.0): gridded structures ->
+  `cube:dimensions` and `cube:variables`, with `x`/`y` taken from an `xy`
+  dimension's `step`.
+- Table: structures with no grid -> `table:columns` and
+  `table:primary_geometry`.
 - Reduced-precision dates expand to full RFC 3339 (inclusive period end).
-- Projection: `spatial.crs` -> `proj:code` on assets.
-- Processing lineage (pinned to `processing` v1.2.0): `source` step ->
-  collection-level `processing:lineage`/`:datetime`/`:software`; `code.url` ->
-  `rel=processing-expression` links (with `cgiar-cdh:code_version`);
-  `derived_from` -> `rel=derived_from`; subsequent steps -> asset-level
-  `processing:*`.
-- Climate: `climate.*` -> `cgiar-cdh:*` (collection-level) / `summaries`.
 
-Still `TODO(crosswalk)` in the encoders: Table extension for tabular data,
-and `spatial.resolution` -> cube grid `step`.
+Not mapped yet: see [`ROADMAP.md`](ROADMAP.md) §1.

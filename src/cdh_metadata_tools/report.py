@@ -1,93 +1,76 @@
 """Sanity report for a CDH record (powers ``metadata-tools info``).
 
 Mirrors pygeometa's ``metadata info``: a quick, human-readable summary of what
-a record contains and what the encoders will produce from it, plus soft
-completeness warnings. This is NOT schema validation (see ``validation.py`` and
-the pystac path for that) - it never fetches anything and never fails a record;
-it just describes and flags.
+a record contains and what the STAC format will produce from it. The record
+has already passed the schema, so this only describes. A data entry that
+cannot become Items is logged as a warning by the STAC format itself.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
-from cdh_metadata_tools.model import CDHRecord
-from cdh_metadata_tools.schemas import SCHEMAS
-from cdh_metadata_tools.schemas.stac import STACOutputSchema
+from cdh_metadata_tools.formats.stac import to_collection
+from cdh_metadata_tools.formats.stac.common import get
+from cdh_metadata_tools.formats.stac.items import to_items
 
 
-def build_report(record: CDHRecord) -> dict[str, Any]:
-    stac = STACOutputSchema()
-    # readable extension short-names from the URIs the STAC encoder would declare
+def build_report(record: dict[str, Any], folder: Path) -> dict[str, Any]:
+    """Summarise a checked record. `folder` is where the record file lives."""
+    collection = to_collection(record)
+    # readable extension short-names from the URIs the STAC format declares
     ext_names = [
         uri.split("stac-extensions.github.io/")[-1].split("/")[0]
         if "stac-extensions.github.io" in uri
         else uri
-        for uri in stac._extensions(record)
+        for uri in collection.stac_extensions
     ]
+    structures = record.get("structures", [])
 
     return {
         "identity": {
-            "id": record.id,
-            "title": record.title,
-            "resource_type": record.resource_type or "(unset)",
-            "license": record.license or "(unset)",
-            "version": record.version or None,
+            "id": record["id"],
+            "title": record.get("title"),
+            "resource_type": record.get("resource_type") or "(unset)",
+            "license": record["license"],
+            "version": record.get("version"),
         },
         "coverage": {
-            "geospatial": record.is_geospatial,
-            "bbox": (record.spatial.bbox if record.spatial else None),
-            "crs": (record.spatial.crs if record.spatial else None),
+            "bbox": get(record, "spatial.bbox"),
+            "crs": get(record, "spatial.crs"),
             "temporal": _temporal_summary(record),
         },
         "content": {
-            "dimensions": [d.get("name") for d in record.dimensions],
-            "variables": [v.get("name") for v in record.variables],
-            "classified_variables": [c.get("variable") for c in record.classes],
-            "data_entries": len(record.data),
-            "processing_steps": [s.get("id") for s in record.processing],
+            "structures": [s["name"] for s in structures],
+            "dimensions": _names(structures, "dimensions"),
+            "variables": _names(structures, "variables"),
+            "data_entries": len(record.get("data", [])),
+            "processing_steps": [s.get("id") for s in record.get("processing", [])],
         },
         "outputs": {
-            "schemas": sorted(SCHEMAS),
             "stac_extensions": ext_names,
-            "stac_assets": len(stac._assets(record)),
-            "stac_items": len(stac.encode_items(record)),
+            "stac_assets": len(collection.assets),
+            "stac_items": len(to_items(record, folder)),
         },
-        "warnings": _warnings(record),
     }
 
 
-def _temporal_summary(record: CDHRecord) -> str | None:
-    t = record.temporal
+def _names(structures: list[dict[str, Any]], key: str) -> list[str]:
+    """Each dimension or variable name once, in the order the record lists them."""
+    names = [field["name"] for s in structures for field in s.get(key, [])]
+    return list(dict.fromkeys(names))
+
+
+def _temporal_summary(record: dict[str, Any]) -> str | None:
+    t = record.get("temporal")
     if not t:
         return None
-    if t.date:
-        return str(t.date)
-    if t.start_date or t.end_date:
-        return f"{t.start_date or '..'} / {t.end_date or '..'}"
+    if t.get("date"):
+        return str(t["date"])
+    if t.get("start_date") or t.get("end_date"):
+        return f"{t.get('start_date') or '..'} / {t.get('end_date') or '..'}"
     return None
-
-
-def _warnings(record: CDHRecord) -> list[str]:
-    warns: list[str] = []
-    if not record.id:
-        warns.append("missing required field: id")
-    if not record.title:
-        warns.append("missing required field: title")
-    if not record.license:
-        warns.append("missing required field: license")
-    if not record.resource_type:
-        warns.append("missing resource_type")
-    has_licensor = any("licensor" in (c.roles or []) for c in record.contact)
-    if not has_licensor:
-        warns.append("no contact with a 'licensor' role (standard requires one)")
-    if not record.citation and not record.doi:
-        warns.append("no citation and no doi (one is required)")
-    if not any(d.locations for d in record.data):
-        warns.append("no data[].locations (at least one access URL is required)")
-    if record.is_geospatial and not (record.spatial and record.spatial.crs):
-        warns.append("geospatial record without spatial.crs (projection code missing)")
-    return warns
 
 
 def format_report(report: dict[str, Any]) -> str:
@@ -102,23 +85,17 @@ def format_report(report: dict[str, Any]) -> str:
         f"resource_type {ident['resource_type']}",
         f"license       {ident['license']}",
         "",
-        f"geospatial    {cov['geospatial']}"
-        + (f"  bbox={cov['bbox']}" if cov["bbox"] else ""),
+        f"bbox          {cov['bbox']}",
         f"crs           {cov['crs'] or '(none)'}",
         f"temporal      {cov['temporal'] or '(none)'}",
         "",
-        f"dimensions    {', '.join(n for n in content['dimensions'] if n) or '(none)'}",
-        f"variables     {', '.join(n for n in content['variables'] if n) or '(none)'}",
-        f"classified    {', '.join(n for n in content['classified_variables'] if n) or '(none)'}",
+        f"structures    {', '.join(content['structures']) or '(none)'}",
+        f"dimensions    {', '.join(content['dimensions']) or '(none)'}",
+        f"variables     {', '.join(content['variables']) or '(none)'}",
         f"processing    {', '.join(n for n in content['processing_steps'] if n) or '(none)'}",
         "",
-        f"schemas       {', '.join(out['schemas'])}",
         f"STAC assets   {out['stac_assets']}",
-        f"STAC items    {out['stac_items']}  (from href_template)",
+        f"STAC items    {out['stac_items']}",
         f"STAC exts     {', '.join(out['stac_extensions']) or '(none)'}",
     ]
-    if report["warnings"]:
-        lines.append("")
-        lines.append(f"warnings ({len(report['warnings'])}):")
-        lines.extend(f"  - {w}" for w in report["warnings"])
     return "\n".join(lines)

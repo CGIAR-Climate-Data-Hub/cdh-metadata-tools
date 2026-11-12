@@ -1,46 +1,61 @@
-"""Smoke + mapping tests for the conversion pipeline."""
+"""Smoke + mapping tests for the conversion pipeline, on real records."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
+import pystac
 import pytest
 
+from cdh_metadata_tools.cli import run
+from cdh_metadata_tools.formats import FORMATS, convert
+from cdh_metadata_tools.formats.stac import to_collection
+from cdh_metadata_tools.formats.stac.items import to_items
 from cdh_metadata_tools.io import load, read_mcf
-from cdh_metadata_tools.model import CDHRecord
-from cdh_metadata_tools.schemas import SCHEMAS, get_schema
-from cdh_metadata_tools.schemas.stac import STACOutputSchema
+from cdh_metadata_tools.report import build_report, format_report
+from cdh_metadata_tools.validation import FetchError, validate_record
 
 DATA = Path(__file__).parent
 EXAMPLE = DATA.parent / "examples" / "example-dataset.yaml"
 MAPSPAM = DATA / "data" / "mapspam2020.yaml"
 
-
-@pytest.fixture
-def record() -> CDHRecord:
-    return CDHRecord.from_mcf(read_mcf(EXAMPLE))
+Record = dict[str, Any]
 
 
 @pytest.fixture
-def mapspam() -> CDHRecord:
-    return CDHRecord.from_mcf(read_mcf(MAPSPAM))
+def record() -> Record:
+    return read_mcf(EXAMPLE)
 
 
-def test_example_parses(record: CDHRecord) -> None:
-    assert record.id == "cdh-example-precip-anomaly"
-    assert record.is_geospatial is True
+@pytest.fixture
+def mapspam() -> Record:
+    return read_mcf(MAPSPAM)
 
 
-@pytest.mark.parametrize("name", sorted(SCHEMAS))
-def test_write_is_valid_json(record: CDHRecord, name: str) -> None:
-    out = json.loads(get_schema(name).write(record))
-    assert out["id"] == record.id
+def items_of(record: Record) -> list[dict[str, Any]]:
+    return [item.to_dict() for item in to_items(record, DATA)]
+
+
+@pytest.mark.parametrize("path", [EXAMPLE, MAPSPAM])
+def test_fixtures_pass_the_schema(path: Path) -> None:
+    """Needs network for the published schema; skipped when it is unreachable."""
+    try:
+        assert validate_record(read_mcf(path)) == []
+    except FetchError:
+        pytest.skip("CDH schema host unreachable (offline)")
+
+
+@pytest.mark.parametrize("name", FORMATS)
+def test_write_is_valid_json(record: Record, name: str) -> None:
+    out = json.loads(json.dumps(convert(record, name)))
+    assert out["id"] == "cdh-example-precip-anomaly"
 
 
 # -- STAC: Collection structure -----------------------------------------
-def test_stac_is_collection(record: CDHRecord) -> None:
-    col = get_schema("stac").encode(record)
+def test_stac_is_collection(record: Record) -> None:
+    col = convert(record)
     assert col["type"] == "Collection"
     assert col["extent"]["spatial"]["bbox"] == [[21.8, -11.7, 51.4, 18.0]]
     # reduced-precision years expand to full RFC 3339 (inclusive end)
@@ -52,157 +67,103 @@ def test_stac_is_collection(record: CDHRecord) -> None:
     assert "properties" not in col
 
 
-def test_stac_datacube_and_themes(record: CDHRecord) -> None:
-    col = get_schema("stac").encode(record)
+def test_stac_datacube(record: Record) -> None:
+    col = convert(record)
     assert any("datacube" in e for e in col["stac_extensions"])
-    dims = col["cube:dimensions"]
-    assert dims["time"]["type"] == "temporal"
+    # a templated entry is described once, as the asset its Items share
+    shared = col["item_assets"]["precip-anomaly-cog"]
+    dims = shared["cube:dimensions"]
+    assert dims["x"]["step"] == 0.25
     assert dims["scenario"]["values"] == ["ssp245", "ssp585"]
-    var = col["cube:variables"]["precip_anomaly"]
+    var = shared["cube:variables"]["precip_anomaly"]
     assert var["type"] == "data"
     assert var["unit"] == "mm"
-    # data_type must NOT leak into cube:variables
-    assert "data_type" not in var
-    assert "cgiar-cdh:data_type" not in var
-    assert any(t["scheme"].endswith("domain.json") for t in col["themes"])
 
 
-def test_stac_climate_summaries(record: CDHRecord) -> None:
-    col = get_schema("stac").encode(record)
-    assert col["cgiar-cdh:mip_era"] == "CMIP6"
-    assert col["summaries"]["cgiar-cdh:scenarios"] == ["ssp245", "ssp585"]
-
-
-def test_stac_classification(record: CDHRecord) -> None:
-    col = get_schema("stac").encode(record)
-    assert any("classification" in e for e in col["stac_extensions"])
-    # classes attach to the relevant variable, not to unrelated ones
-    classified = col["cube:variables"]["suitability_class"]
-    assert "classification:classes" not in col["cube:variables"]["precip_anomaly"]
-    classes = classified["classification:classes"]
-    assert len(classes) == 3
-    assert classes[0] == {
-        "value": 0,
-        "title": "Unsuitable",
-        "description": "Not suitable for cultivation under this scenario.",
-    }
-    # long lists live in a describedby sidecar -> rel=describedby link
-    assert any(link["rel"] == "describedby" for link in col["links"])
+def test_stac_climate(record: Record) -> None:
+    assert convert(record)["cgiar-cdh:mip_era"] == "CMIP6"
 
 
 # -- STAC: real MapSPAM record -------------------------------------------
-def test_mapspam_collection(mapspam: CDHRecord) -> None:
-    col = get_schema("stac").encode(mapspam)
+def test_mapspam_collection(mapspam: Record) -> None:
+    col = convert(mapspam)
     assert col["id"] == "spam2020"
     assert col["extent"]["spatial"]["bbox"] == [[-180, -90, 180, 90]]
     # top-level doi (not nested under citation) is picked up
     assert col["sci:doi"] == "10.7910/DVN/SWPENT"
-    # the non-templated Zarr entry is a Collection asset with alternate S3
+    # the non-templated Zarr entry is a Collection asset
     assert "zarr" in col["assets"]
-    assert "alternate" in col["assets"]["zarr"]
     # the templated COG entry is NOT a Collection asset
     assert "cogs" not in col["assets"]
-    # crop + technology dimensions present
-    assert set(col["cube:dimensions"]) == {"crop", "technology"}
+    # the xy grid becomes x and y; crop + technology dimensions present
+    dims = col["assets"]["zarr"]["cube:dimensions"]
+    assert set(dims) == {"x", "y", "crop", "technology"}
 
 
-def test_mapspam_item_expansion(mapspam: CDHRecord) -> None:
-    items = STACOutputSchema().encode_items(mapspam)
-    # href_template "spam2020-{technology}-{variable}.tif":
-    # 3 technologies x 4 variables = 12 items
-    assert len(items) == 12
-    hrefs = {it["assets"]["cogs"]["href"] for it in items}
-    assert any(h.endswith("spam2020-irrigated-yield.tif") for h in hrefs)
-    # raster:bands carry variable data_type + nodata on the raster asset
-    band = items[0]["assets"]["cogs"]["raster:bands"][0]
-    assert band["data_type"] == "float32"
-    assert band["nodata"] == -9999
+def test_mapspam_item_expansion(mapspam: Record) -> None:
+    items = items_of(mapspam)
+    # href_template "spam2020-{variable}-{technology}.tif" has no time axis,
+    # so its 4 variables x 3 technologies = 12 files share one Item
+    assert len(items) == 1
+    assets = items[0]["assets"]
+    assert len(assets) == 12
+    hrefs = {asset["href"] for asset in assets.values()}
+    assert any(h.endswith("spam2020-yield-irrigated.tif") for h in hrefs)
+    # each asset states its position on the axes the files are split on
+    assert assets["yield-irrigated"]["cgiar-cdh:partition"] == {
+        "variable": "yield",
+        "technology": "irrigated",
+    }
 
 
-def test_mapspam_projection_and_processing(mapspam: CDHRecord) -> None:
-    col = get_schema("stac").encode(mapspam)
-    exts = col["stac_extensions"]
-    assert any("projection" in e for e in exts)
-    assert any("processing" in e for e in exts)
-
-    # projection code lands on assets
-    assert col["assets"]["zarr"]["proj:code"] == "EPSG:4326"
-
-    # source step -> collection-level processing fields
-    assert col["processing:lineage"].startswith("Original MAPSPAM")
-    assert col["processing:datetime"] == "2026-04-22T00:00:00Z"
-    assert col["processing:software"] == {"mapspamc": "v0.0.2"}
-
-    # code.url -> processing-expression (with code_version); derived_from link
-    rels = [link["rel"] for link in col["links"]]
-    assert "processing-expression" in rels
-    assert "derived_from" in rels
-    pe = next(x for x in col["links"] if x["rel"] == "processing-expression")
-    assert pe["cgiar-cdh:code_version"] == "v0.0.2"
-
-    # zarr asset references the cloud-optimize step -> asset-level lineage
-    assert "processing:lineage" in col["assets"]["zarr"]
-
-
-def test_report_and_warnings(mapspam: CDHRecord) -> None:
-    from cdh_metadata_tools.report import build_report, format_report
-
-    rep = build_report(mapspam)
+def test_report(mapspam: Record) -> None:
+    rep = build_report(mapspam, DATA)
     assert rep["identity"]["id"] == "spam2020"
-    assert rep["outputs"]["stac_items"] == 12
-    assert rep["warnings"] == []  # MapSPAM is complete
+    assert rep["content"]["structures"] == ["zarr", "cogs"]
+    assert rep["outputs"]["stac_items"] == 1
+    assert "datacube" in rep["outputs"]["stac_extensions"]
     assert "STAC items" in format_report(rep)
 
-    # a bare record should surface completeness warnings
-    bare = CDHRecord.from_mcf({"id": "x"})
-    warns = build_report(bare)["warnings"]
-    assert any("license" in w for w in warns)
-    assert any("licensor" in w for w in warns)
 
-
-def test_datetimes_are_rfc3339(mapspam: CDHRecord) -> None:
+def test_datetimes_are_rfc3339(mapspam: Record) -> None:
     """Every emitted datetime must parse as RFC 3339."""
     from datetime import datetime
 
     def parse(v: str) -> None:
-        datetime.fromisoformat(v.replace("Z", "+00:00"))
+        datetime.fromisoformat(v)
 
-    col = get_schema("stac").encode(mapspam)
+    col = convert(mapspam)
     for v in col["extent"]["temporal"]["interval"][0]:
         if v is not None:
             parse(v)
-    for it in STACOutputSchema().encode_items(mapspam):
-        dt = it["properties"]["datetime"]
-        if dt is not None:
-            parse(dt)
+    for it in items_of(mapspam):
+        for key in ("datetime", "start_datetime", "end_datetime"):
+            if it["properties"].get(key) is not None:
+                parse(it["properties"][key])
 
 
-def test_pystac_structural(record: CDHRecord, mapspam: CDHRecord) -> None:
+def test_pystac_structural(record: Record, mapspam: Record) -> None:
     """Offline structural validation via the pystac object model."""
-    import pystac
-
     for rec in (record, mapspam):
-        pystac.Collection.from_dict(get_schema("stac").encode(rec))
-        for item in STACOutputSchema().encode_items(rec):
+        pystac.Collection.from_dict(convert(rec))
+        for item in items_of(rec):
             pystac.Item.from_dict(item)
 
 
-def test_pystac_schema_validation(mapspam: CDHRecord) -> None:
+def test_pystac_schema_validation(mapspam: Record) -> None:
     """Full JSON-Schema validation (core + extensions).
 
     Requires network access to the STAC schema hosts; skipped automatically
     when they are unreachable (e.g. an offline sandbox). Runs for real in CI.
     """
-    import pystac
-    from pystac.validation import validate_dict
-
-    col = get_schema("stac").encode(mapspam)
     try:
-        validate_dict(col)
-    except pystac.validation.stac_validator.GetSchemaError:
+        to_collection(mapspam).validate()
+        to_items(mapspam, DATA, validate=True)
+    except pystac.validation.GetSchemaError:
         pytest.skip("STAC schema hosts unreachable (offline)")
 
 
+# -- reading and the CLI ---------------------------------------------------
 def test_invalid_record_is_reported_in_one_line(tmp_path, monkeypatch) -> None:
     schema = {
         "type": "object",
@@ -216,7 +177,20 @@ def test_invalid_record_is_reported_in_one_line(tmp_path, monkeypatch) -> None:
     with pytest.raises(ValueError) as error:
         load(path)
     assert str(error.value) == f"{path}: $.id: 'Bad_Id' does not match '^[a-z-]+$'"
+    # the CLI turns that into one line and a failing exit code
+    assert run(["generate", str(path)]) == 2
 
     path.write_text("just: text\n")
     with pytest.raises(ValueError, match="not a CDH record"):
         load(path)
+
+
+def test_cli_generate_and_info(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        "cdh_metadata_tools.validation.load_schema", lambda version, path=None: {}
+    )
+    out = tmp_path / "collection.json"
+    assert run(["generate", str(EXAMPLE), "--output", str(out)]) == 0
+    assert json.loads(out.read_text())["type"] == "Collection"
+    assert run(["info", str(MAPSPAM)]) == 0
+    assert "spam2020" in capsys.readouterr().out

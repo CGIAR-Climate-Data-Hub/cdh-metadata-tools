@@ -1,10 +1,14 @@
 # Minimal-but-real CDH authoring record used for demos and tests.
 # Mirrors the structure of templates/full-standard.yaml in cdh-metadata-standard.
-"$schema": https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.2.0/schemas/profiles/cdh.schema.json
-cdh_schema_version: "v0.2.0"
+# yaml-language-server: $schema=https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.5.0/schemas/profiles/cdh.schema.bundled.json
+cdh_schema_version: v0.5.0
+extensions:
+  - https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.5.0/extensions/cdh/schema.json
+  - https://cgiar-climate-data-hub.github.io/cdh-metadata-standard/v0.5.0/extensions/climate/schema.json
 
 id: cdh-example-precip-anomaly
 title: Example Precipitation Anomaly (2021-2040)
+version: v1
 description: >
   Demonstration dataset of projected precipitation anomaly over East Africa.
   Not real data — used only to exercise the conversion tools.
@@ -20,17 +24,22 @@ keywords:
 
 contact:
   - name: Jane Doe
-    roles: [licensor, point-of-contact]
+    roles: [licensor, maintainer]
     email: jane.doe@example.org
     organization: Alliance of Bioversity International and CIAT
     url: https://example.org
 
 citation:
   title: Example Precipitation Anomaly Dataset
-  authors: [Doe Jane, Roe Richard]
+  authors:
+    - { family: Doe, given: Jane }
+    - { family: Roe, given: Richard }
   date: "2026"
   publisher: CGIAR Climate Data Hub
-  doi: 10.1234/example.5678
+doi: 10.1234/example.5678
+
+created: "2026-01-15"
+updated: "2026-01-15"
 
 spatial:
   bbox: [21.8, -11.7, 51.4, 18.0]
@@ -41,39 +50,23 @@ temporal:
   start_date: "2021"
   end_date: "2040"
 
-dimensions:
-  - name: time
-    type: temporal
-    description: Twenty-year future period.
-    values: ["2021", "2040"]
-  - name: scenario
-    type: cgiar-cdh:scenario
-    description: SSP scenarios represented in the dataset.
-    values: [ssp245, ssp585]
-
-variables:
-  - name: precip_anomaly
-    dimensions: [time, scenario]
-    description: Change in mean annual precipitation relative to the baseline.
-    data_type: float32
-    unit: mm
-  - name: suitability_class
-    dimensions: [scenario]
-    description: Categorical crop-suitability class derived from the anomaly.
-    data_type: uint8
-
-classes:
-  - variable: suitability_class
-    values:
-      - value: 0
-        label: Unsuitable
-        description: Not suitable for cultivation under this scenario.
-      - value: 1
-        label: Marginal
-        description: Suitable with significant constraints.
-      - value: 2
-        label: Suitable
-        description: Well suited for cultivation.
+structures:
+  - name: anomaly
+    dimensions:
+      - name: cell
+        type: xy
+        description: 0.25 degree grid.
+        step: 0.25
+        unit: degree
+      - name: scenario
+        type: scenario
+        description: SSP scenarios represented in the dataset.
+        values: [ssp245, ssp585]
+    variables:
+      - name: precip_anomaly
+        description: Change in mean annual precipitation relative to the baseline.
+        data_type: float32
+        unit: mm
 
 cdh:
   domain: [climate]
@@ -85,16 +78,18 @@ climate:
 
 data:
   - name: precip-anomaly-cog
+    structures: [anomaly]
     locations:
-      - url: https://example.org/data/precip_anomaly.tif
+      - url: https://example.org/data/
         title: HTTPS
+    href_template: "precip_anomaly_{scenario}.tif"
     media_type: image/tiff; application=geotiff; profile=cloud-optimized
-    description: Cloud-optimized GeoTIFF of the precipitation anomaly.
+    description: Cloud-optimized GeoTIFFs of the precipitation anomaly, one per scenario.
 
 additional_assets:
-  - name: suitability class definitions
+  - name: readme
     locations:
-      - url: https://example.org/data/suitability-classes.json
-    description: Full class list for suitability_class.
-    media_type: application/json
-    roles: [metadata, describedby]
+      - url: https://example.org/data/README.md
+    description: Notes on how the anomaly was computed.
+    media_type: text/markdown
+    roles: [metadata]

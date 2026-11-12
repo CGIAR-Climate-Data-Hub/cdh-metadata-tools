@@ -3,8 +3,8 @@
 Convert records written in the CDH Metadata Authoring format (YAML) into
 community catalog formats (STAC, ...).
 
-Design mirrors pygeometa: a lenient authoring document is parsed into a typed
-internal model, then handed to a pluggable *output schema* that knows how to
+Design mirrors pygeometa: an authoring document is read, checked against the
+CDH JSON Schema, then handed to a pluggable *output format* that knows how to
 serialize it to one target format.
 """
 

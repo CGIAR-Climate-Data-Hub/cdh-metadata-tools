@@ -52,7 +52,12 @@ def validate_record(
     # ponytail: schema only. The standard's cross-field checks run in its CI
     schema = load_schema(mcf["cdh_schema_version"], schema_path)
     validator = jsonschema.validators.validator_for(schema)(schema)
-    errors = sorted(validator.iter_errors(mcf), key=relevance, reverse=True)
+    # "Unevaluated properties" lists every field once any other check fails, so it goes last
+    errors = sorted(
+        validator.iter_errors(mcf),
+        key=lambda e: (e.validator != "unevaluatedProperties", relevance(e)),
+        reverse=True,
+    )
     # best_match picks the failing branch of an anyOf. The message is cut
     # because jsonschema can print the whole record in it
     causes = [best_match([error]) for error in errors]

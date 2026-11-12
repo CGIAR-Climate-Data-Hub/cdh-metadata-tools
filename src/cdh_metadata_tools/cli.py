@@ -2,22 +2,26 @@
 
 Subcommands (pygeometa-style):
 
-    metadata-tools schemas                       list output schemas
-    metadata-tools validate  RECORD.yaml         parse (+ optional JSON Schema)
-    metadata-tools generate  RECORD.yaml --schema stac [--output out.json]
+    metadata-tools info      RECORD.yaml         what a record holds and produces
+    metadata-tools validate  RECORD.yaml         check against the CDH JSON Schema
+    metadata-tools generate  RECORD.yaml [--format stac] [--output out.json]
+    metadata-tools build     RECORDS_DIR OUT_DIR --base-url URL
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import logging
 import sys
 from pathlib import Path
 
 from cdh_metadata_tools import __version__
-from cdh_metadata_tools.io import read_mcf
-from cdh_metadata_tools.model import CDHRecord
-from cdh_metadata_tools.schemas import SCHEMAS, get_schema
-from cdh_metadata_tools.validation import validate_record
+from cdh_metadata_tools.formats import FORMATS, convert
+from cdh_metadata_tools.formats.stac.catalog import build
+from cdh_metadata_tools.io import load, read_mcf
+from cdh_metadata_tools.report import build_report, format_report
+from cdh_metadata_tools.validation import FetchError, validate_record
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -27,8 +31,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
-
-    sub.add_parser("schemas", help="list available output schemas")
 
     p_info = sub.add_parser("info", help="sanity report on an authoring record")
     p_info.add_argument("record", type=Path)
@@ -46,10 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen = sub.add_parser("generate", help="convert a record to a target format")
     p_gen.add_argument("record", type=Path)
     p_gen.add_argument(
-        "--schema",
-        required=True,
-        choices=sorted(SCHEMAS),
-        help="output schema",
+        "--format", default="stac", choices=FORMATS, help="output format"
     )
     p_gen.add_argument(
         "--output",
@@ -57,28 +56,51 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="write to file instead of stdout",
     )
+
+    p_build = sub.add_parser(
+        "build", help="build a static STAC catalog from a folder of records"
+    )
+    p_build.add_argument("records_dir", type=Path)
+    p_build.add_argument("out_dir", type=Path)
+    p_build.add_argument(
+        "--base-url", required=True, help="URL the catalog is published at"
+    )
+    p_build.add_argument(
+        "--catalog",
+        type=Path,
+        default=None,
+        help="a STAC Catalog JSON file to use as the root",
+    )
+    p_build.add_argument(
+        "--absolute",
+        action="store_true",
+        help="write full URLs in every link; the default is relative links",
+    )
+    p_build.add_argument(
+        "--validate", action="store_true", help="check output against STAC schemas"
+    )
     return parser
 
 
 def run(argv: list[str] | None = None) -> int:
+    """Run the CLI. A bad record or failed download is one line, not a traceback."""
     args = build_parser().parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    try:
+        return _dispatch(args)
+    except (ValueError, FetchError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
 
-    if args.command == "schemas":
-        for name in sorted(SCHEMAS):
-            print(f"{name:14} {SCHEMAS[name].description}")
-        return 0
 
+def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "info":
-        from cdh_metadata_tools.report import build_report, format_report
-
-        record = CDHRecord.from_mcf(read_mcf(args.record))
-        print(format_report(build_report(record)))
+        report = build_report(load(args.record), args.record.parent)
+        print(format_report(report))
         return 0
 
     if args.command == "validate":
-        mcf = read_mcf(args.record)
-        errors = validate_record(mcf, args.schema_file)
-        CDHRecord.from_mcf(mcf)  # structural parse; raises on bad shape
+        errors = validate_record(read_mcf(args.record), args.schema_file)
         if errors:
             print(f"INVALID: {len(errors)} error(s)", file=sys.stderr)
             for e in errors:
@@ -88,8 +110,7 @@ def run(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "generate":
-        record = CDHRecord.from_mcf(read_mcf(args.record))
-        out = get_schema(args.schema).write(record)
+        out = json.dumps(convert(load(args.record), args.format), indent=2)
         if args.output:
             args.output.write_text(out + "\n", encoding="utf-8")
             print(f"wrote {args.output}", file=sys.stderr)
@@ -97,4 +118,13 @@ def run(argv: list[str] | None = None) -> int:
             print(out)
         return 0
 
-    return 2
+    built = build(
+        args.records_dir,
+        args.out_dir,
+        args.base_url,
+        catalog=args.catalog,
+        absolute=args.absolute,
+        validate=args.validate,
+    )
+    print(f"built {len(built)}: {', '.join(built)}")
+    return 0
