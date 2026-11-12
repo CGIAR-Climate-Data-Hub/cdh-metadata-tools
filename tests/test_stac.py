@@ -90,6 +90,17 @@ def test_collection():
     assert list(out["assets"]) == ["store"]
 
 
+def test_contacts_of_one_organization_are_one_provider():
+    contacts = [
+        {"name": "A", "organization": "Org", "roles": ["producer", "maintainer"]},
+        {"name": "B", "organization": "Org", "roles": ["producer"]},
+        {"organization": "Org", "roles": ["licensor"], "url": "https://org.example"},
+    ]
+    assert convert(RECORD | {"contact": contacts})["providers"] == [
+        {"name": "Org", "roles": ["producer", "licensor"], "url": "https://org.example"}
+    ]
+
+
 def test_datacube_fields_describe_grids_only():
     out = convert(RECORD)
     days = out["item_assets"]["days"]

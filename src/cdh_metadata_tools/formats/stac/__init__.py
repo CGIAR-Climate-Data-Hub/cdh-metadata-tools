@@ -152,18 +152,27 @@ def _index_asset(index: dict, path: str = "") -> pystac.Asset:
 
 
 def _providers(record: dict) -> list[pystac.Provider]:
-    """Contacts holding a STAC provider role. The rest wait for the contacts extension."""
-    providers = []
+    """Contacts holding a STAC provider role. The rest wait for the contacts extension.
+
+    Contacts that share an organization are one provider holding all their roles.
+    """
+    providers: dict[str, pystac.Provider] = {}
     for contact in record.get("contact", []):
         roles = [
             pystac.ProviderRole(r)
             for r in contact.get("roles", [])
             if r in PROVIDER_ROLES
         ]
-        if roles:
-            name = contact.get("organization") or contact["name"]
-            providers.append(pystac.Provider(name, roles=roles, url=contact.get("url")))
-    return providers
+        if not roles:
+            continue
+        name = contact.get("organization") or contact["name"]
+        if name in providers:
+            held = providers[name].roles or []
+            providers[name].roles = held + [r for r in roles if r not in held]
+            providers[name].url = providers[name].url or contact.get("url")
+        else:
+            providers[name] = pystac.Provider(name, roles=roles, url=contact.get("url"))
+    return list(providers.values())
 
 
 def _extra_fields(record: dict) -> dict:
