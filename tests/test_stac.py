@@ -154,6 +154,21 @@ def test_crs_code_goes_on_data_assets_and_items(tmp_path):
     assert "proj:code" not in convert(wkt)["assets"]["store"]
 
 
+def test_file_size_is_whole_bytes(tmp_path):
+    store, days, maps = RECORD["data"]
+    guide = GUIDE | {"file_size": 2048}
+    record = RECORD | {
+        "data": [store | {"file_size": "31.1 MB"}, days, maps | {"file_size": "5 KB"}],
+        "additional_assets": [guide],
+    }
+    out = convert(record)
+    assert out["assets"]["store"]["file:size"] == 31_100_000
+    assert out["assets"]["guide"]["file:size"] == 2048
+    # On a templated entry the size is that of one file
+    maps_item = items_of(record, tmp_path)["demo-maps"]
+    assert maps_item["assets"]["rice-yield"]["file:size"] == 5000
+
+
 def test_open_ended_period():
     out = convert(RECORD | {"temporal": {"start_date": "2024-02", "end_date": None}})
     assert out["extent"]["temporal"]["interval"] == [["2024-02-01T00:00:00Z", None]]

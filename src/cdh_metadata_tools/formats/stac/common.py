@@ -1,8 +1,13 @@
 """Small helpers shared by the Collection, Item, and structure mappings."""
 
 import calendar
+import math
 import re
 from datetime import UTC, datetime
+from decimal import Decimal
+
+import pystac
+from pystac.extensions.file import FileExtension
 
 from cdh_metadata_tools.validation import SPEC_URL
 
@@ -38,6 +43,19 @@ def get(record: dict, path: str):
     for key in path.split("."):
         value = value.get(key) if isinstance(value, dict) else None
     return value
+
+
+def add_file_size(asset: pystac.Asset, entry: dict) -> None:
+    """Set `file:size` in bytes. `asset` must already belong to its Collection or Item."""
+    if "file_size" not in entry:
+        return
+    # Units are powers of 1000, rounded up to whole bytes: "31.1 MB" is 31100000
+    text = str(entry["file_size"])
+    number = text.rstrip("BKMGTP ")
+    unit = text[len(number) :].strip() or "B"
+    scale = 1000 ** ["B", "KB", "MB", "GB", "TB", "PB"].index(unit)
+    size = math.ceil(Decimal(number) * scale)
+    FileExtension.ext(asset, add_if_missing=True).size = size
 
 
 def proj_code(record: dict) -> str | None:

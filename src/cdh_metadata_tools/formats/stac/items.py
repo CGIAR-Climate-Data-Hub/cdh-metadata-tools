@@ -17,6 +17,7 @@ from pystac.extensions.projection import ProjectionExtension
 from cdh_metadata_tools.validation import FetchError
 
 from .common import (
+    add_file_size,
     cdh_extension,
     footprint,
     get,
@@ -194,6 +195,9 @@ def _item(
         if position and len(files) > 1:
             asset.extra_fields["cgiar-cdh:partition"] = position
         item.add_asset(entry["name"] if time_axis else file.key, asset)
+        # On a templated entry `file_size` is the size of one file (standard.md 5.7)
+        if kind(entry) != "inventory":
+            add_file_size(asset, entry)
     return item
 
 

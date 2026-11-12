@@ -8,7 +8,16 @@ from pystac.extensions.scientific import ScientificExtension
 from pystac.extensions.version import VersionExtension
 from pystac.utils import datetime_to_str
 
-from .common import ITEM_KINDS, bboxes, cdh_extension, get, interval, kind, period
+from .common import (
+    ITEM_KINDS,
+    add_file_size,
+    bboxes,
+    cdh_extension,
+    get,
+    interval,
+    kind,
+    period,
+)
 from .structures import describe
 from .template import expand, structures_of
 
@@ -69,9 +78,12 @@ def to_collection(record: dict) -> pystac.Collection:
         if kind(entry) == "asset":
             asset = _asset(entry)
             collection.add_asset(entry["name"], asset)
+            add_file_size(asset, entry)
             describe(asset, record, entry)
     for entry in record.get("additional_assets", []):
-        collection.add_asset(entry["name"], _asset(entry))
+        asset = _asset(entry)
+        collection.add_asset(entry["name"], asset)
+        add_file_size(asset, entry)
 
     # An entry published as Items (items.py) is described once, as the asset its Items share
     shared = {entry["name"]: entry for entry in data if kind(entry) in ITEM_KINDS}
