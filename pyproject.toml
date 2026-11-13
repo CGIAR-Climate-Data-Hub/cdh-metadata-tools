@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "Tools for building and converting between CDH metadata formats"
 readme = "README.md"
 requires-python = ">=3.12"
-authors = [{ name = "Brayden Youngberg", email = "bjyberg1@gmail.com" }]
+authors = [
+    { name = "Brayden Youngberg", email = "bjyberg1@gmail.com" },
+    { name = "Diego Fernando Agudelo" },
+]
 dependencies = [
     "jsonschema>=4.26.0",
     "pystac[orjson,validation]>=1.16",
