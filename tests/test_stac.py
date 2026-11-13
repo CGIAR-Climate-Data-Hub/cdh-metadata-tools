@@ -4,11 +4,11 @@ import pytest
 import rustac
 import yaml
 
-from cdh_metadata_tools.formats import convert
-from cdh_metadata_tools.formats.stac import to_collection
-from cdh_metadata_tools.formats.stac.catalog import build
-from cdh_metadata_tools.formats.stac.items import to_items
-from cdh_metadata_tools.formats.stac.template import axis_values, expand
+from cdh_metadata_tools.targets import convert
+from cdh_metadata_tools.targets.stac import to_collection
+from cdh_metadata_tools.targets.stac.catalog import build
+from cdh_metadata_tools.targets.stac.items import to_items
+from cdh_metadata_tools.targets.stac.template import axis_values, expand
 from cdh_metadata_tools.validation import FetchError
 
 DAILY: dict = {
@@ -609,7 +609,7 @@ def test_unreadable_inventory(tmp_path, monkeypatch, caplog):
     def offline(url):
         raise OSError("network is down")
 
-    monkeypatch.setattr("cdh_metadata_tools.formats.stac.items.urlopen", offline)
+    monkeypatch.setattr("cdh_metadata_tools.targets.stac.items.urlopen", offline)
     with pytest.raises(
         FetchError, match="demo: data entry 'days': cannot read inventory"
     ):
@@ -680,7 +680,7 @@ def test_build_makes_the_output_match_the_records(tmp_path):
 
 
 def test_many_items_are_written_as_one_geoparquet_file(tmp_path, monkeypatch):
-    monkeypatch.setattr("cdh_metadata_tools.formats.stac.catalog.PARQUET_OVER", 3)
+    monkeypatch.setattr("cdh_metadata_tools.targets.stac.catalog.PARQUET_OVER", 3)
     out = tmp_path / "out"
     # Two variables whose fill values differ in type: NaN, spelled "nan" in JSON, and -9999
     temp = {"name": "temp", "data_type": "int16", "nodata": -9999}

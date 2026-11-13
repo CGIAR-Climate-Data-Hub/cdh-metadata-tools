@@ -46,7 +46,7 @@ def validate_record(
     """Return a list of human-readable validation errors (empty == valid).
 
     The record is checked against the release it names in
-    ``cdh_schema_version``. The schema is the only record model, so the format
+    ``cdh_schema_version``. The schema is the only record model, so the target
     modules rely on this check. Errors come most relevant first.
     """
     # NOTE: schema only. The standard's cross-field checks run in its CI

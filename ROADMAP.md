@@ -1,6 +1,6 @@
 # Roadmap / suggested issues
 
-The STAC format covers the core crosswalk plus the Datacube, Table, Scientific,
+The STAC target covers the core crosswalk plus the Datacube, Table, Scientific,
 Version, Projection, File, Classification, Alternate Assets, Contacts,
 Processing and Themes extensions, for v0.5.0 of the standard. STAC output validates against the
 official schemas (`test_pystac_schema_validation` passes with network). The
@@ -9,7 +9,7 @@ items below are the remaining work plus decisions the team should confirm.
 ## 1. Mappings the first encoder had that are not ported yet
 
 The first STAC encoder (`schemas/stac.py` in the git history) mapped these.
-The schema-driven format in `formats/stac/` does not yet. Port each one as a
+The schema-driven target in `targets/stac/` does not yet. Port each one as a
 record needs it:
 
 - `processing[].derived_from[]` entries that name another record by `id`.
@@ -28,14 +28,14 @@ or stay out of the STAC catalog.
 
 The encoder was removed because nothing consumes it yet. It is in the git
 history (`schemas/records.py`) if a consumer turns up. It would come back as
-`formats/ogc_records.py`.
+`targets/ogc_records.py`.
 
-## 4. DataPackage output format (deferred, scope-dependent)
+## 4. DataPackage target (deferred, scope-dependent)
 
 Tabular uploads to the hub should also emit a Frictionless Data Package. This
 needs the `frictionless` dependency and a mapping (the standard's crosswalk
 does not cover it yet). Blocked on a scope decision with the team. It would be
-`formats/datapackage.py`.
+`targets/datapackage.py`.
 
 ## 5. Full schema validation in CI
 

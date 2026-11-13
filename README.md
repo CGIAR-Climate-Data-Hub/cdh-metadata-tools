@@ -10,15 +10,15 @@ Inspired by the [pygeometa package](https://geopython.github.io/pygeometa/).
 ```
 authoring YAML  ──read_record──▶  dict  ──validate_record──▶  checked dict
                                                                   │
-                                              formats.convert()   ▼
+                                              targets.convert()   ▼
                                                               STAC JSON
 ```
 
 An authoring document (see `templates/full-standard.yaml` in
 `cdh-metadata-standard`) is read into a plain dict and checked against the CDH
 JSON Schema release it names in `cdh_schema_version`. The schema is the only
-record model. The checked dict is then handed to a pluggable *output format*.
-Each format implements the field mapping defined in the standard's
+record model. The checked dict is then handed to a pluggable *target*.
+Each target implements the field mapping defined in the standard's
 [`spec/crosswalk.md`](https://github.com/CGIAR-Climate-Data-Hub/cdh-metadata-standard/blob/main/spec/crosswalk.md).
 
 ## Usage
@@ -27,7 +27,7 @@ Each format implements the field mapping defined in the standard's
 uv sync                                   # install
 uv run metadata-tools info      examples/example-dataset.yaml
 uv run metadata-tools validate  examples/example-dataset.yaml
-uv run metadata-tools generate  examples/example-dataset.yaml --format stac
+uv run metadata-tools generate  examples/example-dataset.yaml --target stac
 uv run metadata-tools generate  examples/example-dataset.yaml --output collection.json
 
 # Build a static STAC catalog. Every collection is rebuilt on each run.
@@ -43,7 +43,7 @@ Reading a record downloads the schema for its version. `validate` takes
 As a library:
 
 ```python
-from cdh_metadata_tools.formats import convert
+from cdh_metadata_tools.targets import convert
 from cdh_metadata_tools.io import load
 
 record = load("examples/example-dataset.yaml")  # read and check
@@ -55,8 +55,8 @@ For anything beyond serializing, work with the pystac objects directly:
 ```python
 from pathlib import Path
 
-from cdh_metadata_tools.formats.stac import to_collection
-from cdh_metadata_tools.formats.stac.items import to_items
+from cdh_metadata_tools.targets.stac import to_collection
+from cdh_metadata_tools.targets.stac.items import to_items
 
 collection = to_collection(record)  # a live pystac.Collection
 items = to_items(record, Path("examples"))  # the folder the record lives in
@@ -70,8 +70,8 @@ src/cdh_metadata_tools/
   io.py             # read authoring YAML; load() also checks it
   validation.py     # JSON Schema validation against the record's release
   report.py         # sanity report powering `info`
-  formats/
-    __init__.py     # convert(record, fmt) and the FORMATS list
+  targets/
+    __init__.py     # convert(), summary(), get() and the TARGETS list
     stac/
       __init__.py   # the record-to-Collection mapping
       template.py   # expands an href_template into its files
@@ -86,16 +86,16 @@ tests/              # pytest (+ tests/data/mapspam2020.yaml real fixture)
 
 See [`ROADMAP.md`](ROADMAP.md) for remaining work written up as suggested issues.
 
-## Adding an output format
+## Adding a target
 
-Add `formats/<name>.py` (or a package) with two functions:
+Add `targets/<name>.py` (or a package) with two functions:
 
-- `convert(record: dict) -> dict`: the record in that format.
+- `convert(record: dict) -> dict`: the record in that form.
 - `summary(record: dict, folder: Path) -> dict`: a few counts of what it would
   publish, shown by `info`.
 
-Both raise `ValueError` when the format cannot hold the record. Nothing else
-needs to change: `generate` and `info` pick up whatever is in `formats/`.
+Both raise `ValueError` when the target cannot hold the record. Nothing else
+needs to change: `generate` and `info` pick up whatever is in `targets/`.
 
 ## How data entries become Items
 

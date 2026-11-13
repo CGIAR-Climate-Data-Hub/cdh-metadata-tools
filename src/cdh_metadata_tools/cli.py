@@ -4,7 +4,7 @@ Subcommands (pygeometa-style):
 
     metadata-tools info      RECORD.yaml         what a record holds and produces
     metadata-tools validate  RECORD.yaml         check against the CDH JSON Schema
-    metadata-tools generate  RECORD.yaml [--format stac] [--output out.json]
+    metadata-tools generate  RECORD.yaml [--target stac] [--output out.json]
     metadata-tools build     RECORDS_DIR OUT_DIR --base-url URL
 """
 
@@ -17,10 +17,10 @@ import sys
 from pathlib import Path
 
 from cdh_metadata_tools import __version__
-from cdh_metadata_tools.formats import FORMATS, convert
-from cdh_metadata_tools.formats.stac.catalog import build
 from cdh_metadata_tools.io import load, read_record
 from cdh_metadata_tools.report import build_report, format_report
+from cdh_metadata_tools.targets import TARGETS, convert
+from cdh_metadata_tools.targets.stac.catalog import build
 from cdh_metadata_tools.validation import FetchError, validate_record
 
 
@@ -45,10 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
         "published schema for the record's version, which needs network",
     )
 
-    p_gen = sub.add_parser("generate", help="convert a record to a target format")
+    p_gen = sub.add_parser("generate", help="convert a record for a target")
     p_gen.add_argument("record", type=Path)
     p_gen.add_argument(
-        "--format", default="stac", choices=FORMATS, help="output format"
+        "--target", default="stac", choices=TARGETS, help="what to convert to"
     )
     p_gen.add_argument(
         "--output",
@@ -110,7 +110,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         return 0
 
     if args.command == "generate":
-        out = json.dumps(convert(load(args.record), args.format), indent=2)
+        out = json.dumps(convert(load(args.record), args.target), indent=2)
         if args.output:
             args.output.write_text(out + "\n", encoding="utf-8")
             print(f"wrote {args.output}", file=sys.stderr)

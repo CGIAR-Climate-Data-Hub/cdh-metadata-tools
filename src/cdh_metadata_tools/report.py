@@ -1,8 +1,8 @@
 """Sanity report for a CDH record (powers ``metadata-tools info``).
 
 Mirrors pygeometa's ``metadata info``: a quick, human-readable summary of what
-a record contains and what each output format will produce from it. The record
-has already passed the schema, so this only describes. A format that cannot
+a record contains and what each target will produce from it. The record has
+already passed the schema, so this only describes. A target that cannot
 publish the record is reported as such, with its reason.
 """
 
@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from cdh_metadata_tools.formats import FORMATS, summary
+from cdh_metadata_tools.targets import TARGETS, summary
 
 
 def build_report(record: dict[str, Any], folder: Path) -> dict[str, Any]:
@@ -39,14 +39,14 @@ def build_report(record: dict[str, Any], folder: Path) -> dict[str, Any]:
             "data_entries": len(record.get("data", [])),
             "processing_steps": [s.get("id") for s in record.get("processing", [])],
         },
-        "outputs": {fmt: _output(record, folder, fmt) for fmt in FORMATS},
+        "outputs": {target: _output(record, folder, target) for target in TARGETS},
     }
 
 
-def _output(record: dict[str, Any], folder: Path, fmt: str) -> dict[str, Any] | str:
-    """What one format would publish, or why it cannot publish this record."""
+def _output(record: dict[str, Any], folder: Path, target: str) -> dict[str, Any] | str:
+    """What one target would publish, or why it cannot publish this record."""
     try:
-        return summary(record, folder, fmt)
+        return summary(record, folder, target)
     except ValueError as error:
         return f"not published: {error}"
 
@@ -89,9 +89,11 @@ def format_report(report: dict[str, Any]) -> str:
         f"processing    {', '.join(n for n in content['processing_steps'] if n) or '(none)'}",
         "",
     ]
-    for fmt, output in report["outputs"].items():
+    for target, output in report["outputs"].items():
         if isinstance(output, str):
-            lines.append(f"{fmt:13} {output}")
+            lines.append(f"{target:13} {output}")
         else:
-            lines += [f"{f'{fmt} {key}':13} {value}" for key, value in output.items()]
+            lines += [
+                f"{f'{target} {key}':13} {value}" for key, value in output.items()
+            ]
     return "\n".join(lines)

@@ -11,11 +11,11 @@ import pytest
 import yaml
 
 from cdh_metadata_tools.cli import run
-from cdh_metadata_tools.formats import FORMATS, convert
-from cdh_metadata_tools.formats.stac import to_collection
-from cdh_metadata_tools.formats.stac.items import to_items
 from cdh_metadata_tools.io import load, read_record
 from cdh_metadata_tools.report import build_report, format_report
+from cdh_metadata_tools.targets import TARGETS, convert
+from cdh_metadata_tools.targets.stac import to_collection
+from cdh_metadata_tools.targets.stac.items import to_items
 from cdh_metadata_tools.validation import FetchError, validate_record
 
 DATA = Path(__file__).parent
@@ -48,7 +48,7 @@ def test_fixtures_pass_the_schema(path: Path) -> None:
         pytest.skip("CDH schema host unreachable (offline)")
 
 
-@pytest.mark.parametrize("name", FORMATS)
+@pytest.mark.parametrize("name", TARGETS)
 def test_write_is_valid_json(record: Record, name: str) -> None:
     out = json.loads(json.dumps(convert(record, name)))
     assert out["id"] == "cdh-example-precip-anomaly"
@@ -126,7 +126,7 @@ def test_report(mapspam: Record) -> None:
     assert "stac items    1" in format_report(rep)
 
 
-def test_report_says_when_a_format_cannot_publish(mapspam: Record) -> None:
+def test_report_says_when_a_target_cannot_publish(mapspam: Record) -> None:
     """A record with no bbox is valid. It is described, and STAC says why it is left out."""
     rep = build_report(mapspam | {"spatial": {"geography": ["world"]}}, DATA)
     assert rep["identity"]["id"] == "spam2020"

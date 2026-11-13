@@ -10,7 +10,7 @@ import pystac
 from pystac.extensions.base import ExtensionManagementMixin
 from pystac.extensions.file import FileExtension
 
-from cdh_metadata_tools.formats import get
+from cdh_metadata_tools.targets import get
 from cdh_metadata_tools.validation import SPEC_URL
 
 from .template import TOKEN, structures_of
