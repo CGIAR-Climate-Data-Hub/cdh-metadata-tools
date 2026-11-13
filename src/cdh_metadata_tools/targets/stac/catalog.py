@@ -152,7 +152,8 @@ def _write(
         # In a relative catalog only the root says where it lives
         stac_object.save_object(include_self_link=absolute, dest_href=str(path))
     if in_parquet:
-        rustac.write_sync(str(out / "items.parquet"), _rows(items))
+        # Resolved, because rustac refuses a path with `..` in it
+        rustac.write_sync(str((out / "items.parquet").resolve()), _rows(items))
 
 
 def _rows(items: list[pystac.Item]) -> list[dict]:

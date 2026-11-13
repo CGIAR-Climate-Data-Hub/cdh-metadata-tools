@@ -700,7 +700,8 @@ def test_build_makes_the_output_match_the_records(tmp_path):
 
 def test_many_items_are_written_as_one_geoparquet_file(tmp_path, monkeypatch):
     monkeypatch.setattr("cdh_metadata_tools.targets.stac.catalog.PARQUET_OVER", 3)
-    out = tmp_path / "out"
+    # An output folder given with `..` in it, as `../out` would be
+    out = tmp_path / "records" / ".." / "out"
     # Two variables whose fill values differ in type: NaN, spelled "nan" in JSON, and -9999
     temp = {"name": "temp", "data_type": "int16", "nodata": -9999}
     daily = RECORD["structures"][0] | {"variables": [RAIN, temp]}
@@ -726,7 +727,8 @@ def test_many_items_are_written_as_one_geoparquet_file(tmp_path, monkeypatch):
         "title": "STAC GeoParquet of this collection's Items",
         "roles": ["file_index"],
     }
-    items = rustac.read_sync(str(out / "a" / "items.parquet"))["features"]
+    parquet = (out / "a" / "items.parquet").resolve()
+    items = rustac.read_sync(str(parquet))["features"]
     assert len(items) == 8
     assert {item["collection"] for item in items} == {"a"}
     fills = {item["id"]: item["assets"]["days"].get("nodata") for item in items}
