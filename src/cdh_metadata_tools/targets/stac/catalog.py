@@ -72,8 +72,14 @@ def build(
     if validate:
         root.validate()
 
+    paths = sorted(records_dir.glob("*/*.yaml"))
+    if not paths:
+        # A mistyped folder would otherwise build an empty catalog and call it a success
+        raise ValueError(
+            f"{records_dir}: no records found, expected <name>/<name>.yaml"
+        )
     built = []
-    for path in sorted(records_dir.glob("*/*.yaml")):
+    for path in paths:
         record = load(path, schema_file)
         try:
             _write(record, path.parent, root, out_dir / record["id"], validate)

@@ -724,6 +724,12 @@ def test_many_items_are_written_as_one_geoparquet_file(tmp_path, monkeypatch):
     assert variables["rain"]["nodata"] == "nan"
 
 
+def test_a_folder_with_no_records_is_an_error(tmp_path):
+    with pytest.raises(ValueError, match="no records found"):
+        build(tmp_path / "missing", tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
 def test_root_catalog_comes_from_a_template(tmp_path):
     write_record(tmp_path / "records", "a")
     template = {
