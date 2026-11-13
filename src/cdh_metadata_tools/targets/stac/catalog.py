@@ -125,6 +125,10 @@ def _write(
         media_type = pystac.MediaType.VND_APACHE_PARQUET
         link = pystac.Link("items", f"{url}/items.parquet", media_type, title)
         collection.add_link(link)
+        # Also an asset, as an authored stac-geoparquet index is. STAC Browser lists
+        # assets but hides an `items` link
+        asset = pystac.Asset("./items.parquet", title, None, media_type, ["file_index"])
+        collection.add_asset("stac-geoparquet", asset)
         for item in items:
             item.collection_id = collection.id
     else:

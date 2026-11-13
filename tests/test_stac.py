@@ -711,6 +711,12 @@ def test_many_items_are_written_as_one_geoparquet_file(tmp_path, monkeypatch):
             "title": "STAC GeoParquet of this collection's Items",
         }
     ]
+    assert read(out / "a" / "collection.json")["assets"]["stac-geoparquet"] == {
+        "href": "./items.parquet",
+        "type": "application/vnd.apache.parquet",
+        "title": "STAC GeoParquet of this collection's Items",
+        "roles": ["file_index"],
+    }
     items = rustac.read_sync(str(out / "a" / "items.parquet"))["features"]
     assert len(items) == 8
     assert {item["collection"] for item in items} == {"a"}

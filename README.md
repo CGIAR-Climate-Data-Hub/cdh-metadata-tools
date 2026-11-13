@@ -171,7 +171,8 @@ file each time.
 Output layout: `<out>/<id>/collection.json` and
 `<out>/<id>/items/<item_id>.json`. A collection with more than 1,000 Items
 gets one `<out>/<id>/items.parquet` instead: a STAC GeoParquet file holding
-every Item, linked from the Collection with `rel=items`. A daily series as
+every Item. The Collection points at it twice: a `rel=items` link for STAC
+clients, and a `stac-geoparquet` asset, which STAC Browser shows. A daily series as
 JSON is megabytes of links and tens of thousands of files. Read the file with
 DuckDB, `rustac` or `stac-geoparquet`. A file beside a record is copied beside its
 collection only when the record points at it with a relative location, such as
