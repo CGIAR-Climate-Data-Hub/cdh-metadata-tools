@@ -57,7 +57,7 @@ def build(
     """
     if absolute and not base_url:
         raise ValueError("absolute links need a base URL")
-    published = base_url is not None
+    published = bool(base_url)
     # Without an address the folder itself is the base. It is used to work out relative
     # links and is never written
     base_url = base_url.rstrip("/") if base_url else out_dir.resolve().as_posix()

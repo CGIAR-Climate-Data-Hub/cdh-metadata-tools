@@ -847,6 +847,10 @@ def test_without_a_base_url_nothing_states_an_address(tmp_path):
     for path in out.rglob("*.json"):
         assert str(tmp_path) not in path.read_text()
 
+    # An empty address, as an unset CI variable gives, is no address
+    build(tmp_path / "records", out, "")
+    assert "self" not in links_of(out / "catalog.json")
+
     with pytest.raises(ValueError, match="absolute links need a base URL"):
         build(tmp_path / "records", out, absolute=True)
 
