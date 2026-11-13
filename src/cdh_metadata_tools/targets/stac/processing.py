@@ -68,7 +68,7 @@ def _link(
 def _fields(steps: list[dict]) -> dict:
     """Several steps read as one: their descriptions in order, the last date, all the code."""
     fields: dict = {}
-    if lineage := "\n\n".join(s["description"] for s in steps if "description" in s):
+    if lineage := "\n\n".join(step["description"] for step in steps):
         fields["processing:lineage"] = lineage
     if dates := [step["date"] for step in steps if "date" in step]:
         fields["processing:datetime"] = datetime_to_str(period(dates[-1])[0])

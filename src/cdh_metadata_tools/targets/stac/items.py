@@ -42,7 +42,7 @@ def to_items(
     Items all come from the same code path, and checking every Item of a daily series is slow.
     """
     items = []
-    for entry in record.get("data", []):
+    for entry in record["data"]:
         try:
             entry_items = _entry_items(record, entry, _files(record, entry, folder))
         except FetchError as error:
@@ -131,7 +131,7 @@ def _time_axis(record: dict, entry: dict, files: list[File]) -> str | None:
         dimension["name"]
         for structure in structures_of(record, entry)
         for dimension in structure.get("dimensions", [])
-        if dimension.get("type") == "temporal"
+        if dimension["type"] == "temporal"
     }
     split_on = temporal & {name for file in files for name in file.coords}
     if len(split_on) > 1:

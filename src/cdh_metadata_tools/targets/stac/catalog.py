@@ -69,7 +69,7 @@ def build(
         # NOTE: every collection hangs off the root. `parent` and version links come later
         child = f"{url}/collection.json"
         root.add_link(
-            pystac.Link("child", child, pystac.MediaType.JSON, record.get("title"))
+            pystac.Link("child", child, pystac.MediaType.JSON, record["title"])
         )
         built.append(record["id"])
 
@@ -151,7 +151,7 @@ def _rows(items: list[pystac.Item]) -> list[dict]:
 
 def _side_files(record: dict, folder: Path) -> list[str]:
     """The files beside a record that it points at with a relative location."""
-    entries = record.get("data", []) + record.get("additional_assets", [])
+    entries = record["data"] + record.get("additional_assets", [])
     indexes = [index for entry in entries for index in entry.get("file_index", [])]
     paths = [
         location["url"]

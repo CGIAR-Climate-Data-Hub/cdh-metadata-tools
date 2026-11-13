@@ -47,7 +47,7 @@ def _cube(target, structures: list[dict], record: dict, box: list[float]) -> Non
             for name, member in members.items():
                 # A dimension name shared by two structures is written once
                 dimensions.setdefault(name, Dimension.from_dict(member))
-        for variable in structure.get("variables", []):
+        for variable in structure["variables"]:
             # Each variable lists the dimensions of its own structure
             variables[variable["name"]] = Variable(_variable(variable, names))
     Datacube.ext(target, add_if_missing=True).apply(dimensions, variables)
@@ -59,7 +59,7 @@ def _table(target, structures: list[dict]) -> None:
     for structure in structures:
         for field in [
             *structure.get("dimensions", []),
-            *structure.get("variables", []),
+            *structure["variables"],
         ]:
             column = pick(field, "name", "description")
             if "data_type" in field:

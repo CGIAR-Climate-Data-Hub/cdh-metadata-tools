@@ -86,7 +86,7 @@ def add_bands(
     variables = {
         variable["name"]: variable
         for structure in structures_of(record, entry)
-        for variable in structure.get("variables", [])
+        for variable in structure["variables"]
         if held is None or variable["name"] in held
     }
     if len(variables) == 1:

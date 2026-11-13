@@ -80,12 +80,10 @@ def to_collection(record: dict) -> pystac.Collection:
     """Build a standalone Collection. Raises ValueError if the record has no bbox."""
     collection = pystac.Collection(
         id=record["id"],
-        title=record.get("title"),
+        title=record["title"],
         description=record["description"],
         license=record["license"],
-        keywords=[
-            k if isinstance(k, str) else k["term"] for k in record.get("keywords", [])
-        ]
+        keywords=[k if isinstance(k, str) else k["term"] for k in record["keywords"]]
         or None,
         extent=_extent(record),
         providers=_providers(record),
@@ -112,15 +110,14 @@ def _add_record_fields(collection: pystac.Collection, record: dict) -> None:
     if "doi" in record or "citation" in record or publications:
         sci = ScientificExtension.ext(collection, add_if_missing=True)
         sci.doi = record.get("doi")
-        sci.citation = _citation(record.get("citation"), record.get("title"))
+        sci.citation = _citation(record.get("citation"), record["title"])
         if publications:
             # Written directly: pystac's Publication emits `citation: null` for a bare DOI
             collection.extra_fields["sci:publications"] = publications
-    if "version" in record or "deprecated" in record:
-        release = VersionExtension.ext(collection, add_if_missing=True)
-        release.version = str(record["version"]) if "version" in record else None
-        # NOTE: `previous_version` needs superseded releases published first
-        release.deprecated = record.get("deprecated")
+    release = VersionExtension.ext(collection, add_if_missing=True)
+    release.version = str(record["version"])
+    # NOTE: `previous_version` needs superseded releases published first
+    release.deprecated = record.get("deprecated")
 
 
 def _add_links(collection: pystac.Collection, record: dict) -> None:
@@ -143,7 +140,7 @@ def _add_links(collection: pystac.Collection, record: dict) -> None:
 
 def _add_assets(collection: pystac.Collection, record: dict) -> None:
     """Add every entry that is published on the Collection itself (mapping 5)."""
-    for entry in record.get("data", []):
+    for entry in record["data"]:
         _add_indexes(collection, record, entry)
         match kind(record, entry):
             case "asset":
@@ -166,7 +163,7 @@ def _add_item_assets(collection: pystac.Collection, record: dict) -> None:
     """Describe each entry published as Items (items.py) once, as the asset its Items share."""
     shared = {
         entry["name"]: entry
-        for entry in record.get("data", [])
+        for entry in record["data"]
         if kind(record, entry) in ITEM_KINDS
     }
     if shared:
@@ -306,15 +303,13 @@ def _providers(record: dict) -> list[pystac.Provider]:
     Contacts that share an organization are one provider holding all their roles.
     """
     providers: dict[str, pystac.Provider] = {}
-    for contact in record.get("contact", []):
+    for contact in record["contact"]:
         roles = [
-            pystac.ProviderRole(r)
-            for r in contact.get("roles", [])
-            if r in PROVIDER_ROLES
+            pystac.ProviderRole(r) for r in contact["roles"] if r in PROVIDER_ROLES
         ]
         if not roles:
             continue
-        name = contact.get("organization") or contact["name"]
+        name = contact["organization"]
         if name in providers:
             held = providers[name].roles or []
             providers[name].roles = held + [r for r in roles if r not in held]
@@ -327,11 +322,12 @@ def _providers(record: dict) -> list[pystac.Provider]:
 def _contacts(record: dict) -> list[dict]:
     """Every contact, with the email, roles and identifier a provider cannot hold."""
     contacts = []
-    for contact in record.get("contact", []):
-        # The extension requires a name, so an organization stands in for a missing one
-        fields = {"name": contact.get("name") or contact["organization"]}
-        fields |= {
-            key: contact[key] for key in ("organization", "roles") if key in contact
+    for contact in record["contact"]:
+        fields = {
+            # The extension requires a name, so an organization stands in for a missing one
+            "name": contact.get("name") or contact["organization"],
+            "organization": contact["organization"],
+            "roles": contact["roles"],
         }
         if identifier := contact.get("orcid") or contact.get("ror"):
             fields["identifier"] = identifier
@@ -353,7 +349,7 @@ def _themes(record: dict) -> list[dict]:
             concepts.setdefault(f"{VOCAB_URL}/{vocabulary}.json", []).append(
                 {"id": value}
             )
-    for keyword in record.get("keywords", []):
+    for keyword in record["keywords"]:
         # A keyword with no `scheme` is free text, and stays in `keywords` only
         if isinstance(keyword, dict) and "scheme" in keyword:
             concept = {"id": keyword["term"]}
@@ -370,6 +366,5 @@ def _extra_fields(record: dict) -> dict:
         if (value := get(record, path)) is not None
     }
     for key in ("created", "updated"):
-        if key in record:
-            fields[key] = datetime_to_str(period(record[key])[0])
+        fields[key] = datetime_to_str(period(record[key])[0])
     return fields

@@ -59,7 +59,7 @@ def axis_values(dimension: dict) -> list:
         return dimension["values"]
     if "categories" in dimension:
         return [category["value"] for category in dimension["categories"]]
-    if "extent" not in dimension or dimension.get("type") != "temporal":
+    if "extent" not in dimension or dimension["type"] != "temporal":
         raise ValueError(f"dimension '{dimension['name']}' lists no values to expand")
 
     first, last = dimension["extent"]
@@ -87,9 +87,7 @@ def _positions(structure: dict, tokens: list[str]) -> list[dict]:
     axes = []
     for token in tokens:
         if token == "variable":
-            axes.append(
-                [variable["name"] for variable in structure.get("variables", [])]
-            )
+            axes.append([variable["name"] for variable in structure["variables"]])
         elif token in dimensions:
             axes.append(axis_values(dimensions[token]))
         else:
