@@ -1,7 +1,5 @@
 """Reading the CDH authoring document."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 

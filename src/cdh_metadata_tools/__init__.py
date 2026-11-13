@@ -8,9 +8,10 @@ CDH JSON Schema, then handed to a pluggable *target* that knows how to
 serialize it to one community format.
 """
 
-from __future__ import annotations
+from importlib.metadata import version
 
-__version__ = "0.1.0"
+# Read from the installed package, so pyproject.toml is the one place it is written
+__version__ = version("cdh-metadata-tools")
 
 
 def main() -> None:

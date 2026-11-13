@@ -1,7 +1,5 @@
 """Smoke + mapping tests for the conversion pipeline, on real records."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

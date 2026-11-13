@@ -6,8 +6,6 @@ already passed the schema, so this only describes. A target that cannot
 publish the record is reported as such, with its reason.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 

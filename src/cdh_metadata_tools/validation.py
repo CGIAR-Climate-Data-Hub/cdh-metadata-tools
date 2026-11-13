@@ -5,8 +5,6 @@ published at versioned URLs. The bundled profile is self-contained, so one
 download per release of the standard is all a check needs.
 """
 
-from __future__ import annotations
-
 import json
 from functools import cache
 from pathlib import Path

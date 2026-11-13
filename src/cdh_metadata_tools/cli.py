@@ -8,8 +8,6 @@ Subcommands (pygeometa-style):
     metadata-tools build     RECORDS_DIR OUT_DIR --base-url URL
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import logging
