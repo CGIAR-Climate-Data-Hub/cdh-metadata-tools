@@ -27,19 +27,23 @@ def kind(record: dict, entry: dict) -> str:
     dated = all(interval(record))
     if "href_template" in entry:
         tokens = {name for name, _ in TOKEN.findall(entry["href_template"])}
-        temporal = {
-            dimension["name"]
-            for structure in structures_of(record, entry)
-            for dimension in structure.get("dimensions", [])
-            if dimension["type"] == "temporal"
-        }
         # Files split on a time axis date themselves
-        return "template" if dated or tokens & temporal else "files"
+        return "template" if dated or tokens & time_axes(record, entry) else "files"
     if "file_index" in entry:
         formats = [index["format"] for index in entry["file_index"]]
         # NOTE: an inventory is taken to date its files. Checking needs the record's folder
         return "inventory" if "cdh-inventory" in formats else "index"
     return "footprint" if "spatial" in entry and dated else "asset"
+
+
+def time_axes(record: dict, entry: dict) -> set[str]:
+    """The names of the temporal dimensions in the structures a data entry holds."""
+    return {
+        dimension["name"]
+        for structure in structures_of(record, entry)
+        for dimension in structure.get("dimensions", [])
+        if dimension["type"] == "temporal"
+    }
 
 
 def cdh_extension(record: dict) -> str:

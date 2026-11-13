@@ -25,6 +25,7 @@ from .common import (
     kind,
     period,
     proj_code,
+    time_axes,
 )
 from .template import File, expand, structures_of
 
@@ -127,13 +128,9 @@ def _entry_items(record: dict, entry: dict, files: list[File]) -> list[pystac.It
 
 def _time_axis(record: dict, entry: dict, files: list[File]) -> str | None:
     """The temporal dimension the files are split on, if there is one."""
-    temporal = {
-        dimension["name"]
-        for structure in structures_of(record, entry)
-        for dimension in structure.get("dimensions", [])
-        if dimension["type"] == "temporal"
+    split_on = time_axes(record, entry) & {
+        name for file in files for name in file.coords
     }
-    split_on = temporal & {name for file in files for name in file.coords}
     if len(split_on) > 1:
         raise ValueError(f"files are split on several time axes: {sorted(split_on)}")
     return next(iter(split_on), None)
