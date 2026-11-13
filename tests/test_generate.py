@@ -211,7 +211,9 @@ def test_cli_generate_and_info(tmp_path, monkeypatch, capsys) -> None:
     assert "not published" in capsys.readouterr().out
 
 
-def test_every_command_works_offline_with_a_schema_file(tmp_path, monkeypatch) -> None:
+def test_every_command_works_offline_with_a_schema_file(
+    tmp_path, monkeypatch, capsys
+) -> None:
     def offline(url, timeout):
         raise OSError("network is down")
 
@@ -227,6 +229,7 @@ def test_every_command_works_offline_with_a_schema_file(tmp_path, monkeypatch) -
     # The STAC schemas are downloaded too, so an offline build skips that check
     out = str(tmp_path / "out")
     assert run(["build", str(records.parent), out, *local, "--no-validate"]) == 0
+    assert "built 1, not validated: cdh-example" in capsys.readouterr().out
 
 
 def test_a_failed_schema_download_names_the_file(tmp_path, monkeypatch, capsys) -> None:

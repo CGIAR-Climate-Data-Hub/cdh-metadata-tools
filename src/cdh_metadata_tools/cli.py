@@ -143,5 +143,6 @@ def _dispatch(args: argparse.Namespace) -> int:
         validate=not args.no_validate,
         schema_file=args.schema_file,
     )
-    print(f"built {len(built)}: {', '.join(built)}")
+    checked = "not validated" if args.no_validate else "valid STAC"
+    print(f"built {len(built)}, {checked}: {', '.join(built)}")
     return 0
