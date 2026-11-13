@@ -1,6 +1,7 @@
 """CDH record -> STAC Collection. Rules live in the standard's mapping-stac.md."""
 
 import logging
+from pathlib import Path
 from typing import Any
 
 import pystac
@@ -22,6 +23,7 @@ from .common import (
     kind,
     period,
 )
+from .items import to_items
 from .processing import add_provenance
 from .structures import describe
 from .template import File, expand, structures_of
@@ -73,6 +75,23 @@ class Themes(ExtensionManagementMixin[pystac.Collection]):
 def convert(record: dict) -> dict:
     """The record as a STAC Collection. Its Items come from `items.to_items`."""
     return to_collection(record).to_dict()
+
+
+def summary(record: dict, folder: Path) -> dict:
+    """What `build` would publish from a record: its assets, Items and extensions."""
+    collection = to_collection(record)
+    # readable extension short-names from the URIs the Collection declares
+    extensions = [
+        uri.split("stac-extensions.github.io/")[-1].split("/")[0]
+        if "stac-extensions.github.io" in uri
+        else uri
+        for uri in collection.stac_extensions
+    ]
+    return {
+        "assets": len(collection.assets),
+        "items": len(to_items(record, folder)),
+        "exts": ", ".join(extensions),
+    }
 
 
 def to_collection(record: dict) -> pystac.Collection:

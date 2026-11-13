@@ -8,6 +8,7 @@ from typing import Any
 
 import pystac
 import pytest
+import yaml
 
 from cdh_metadata_tools.cli import run
 from cdh_metadata_tools.formats import FORMATS, convert
@@ -120,9 +121,17 @@ def test_report(mapspam: Record) -> None:
     rep = build_report(mapspam, DATA)
     assert rep["identity"]["id"] == "spam2020"
     assert rep["content"]["structures"] == ["zarr", "cogs"]
-    assert rep["outputs"]["stac_items"] == 1
-    assert "datacube" in rep["outputs"]["stac_extensions"]
-    assert "STAC items" in format_report(rep)
+    assert rep["outputs"]["stac"]["items"] == 1
+    assert "datacube" in rep["outputs"]["stac"]["exts"]
+    assert "stac items    1" in format_report(rep)
+
+
+def test_report_says_when_a_format_cannot_publish(mapspam: Record) -> None:
+    """A record with no bbox is valid. It is described, and STAC says why it is left out."""
+    rep = build_report(mapspam | {"spatial": {"geography": ["world"]}}, DATA)
+    assert rep["identity"]["id"] == "spam2020"
+    assert rep["outputs"]["stac"].startswith("not published: spam2020: no spatial.bbox")
+    assert "stac          not published" in format_report(rep)
 
 
 def test_datetimes_are_rfc3339(mapspam: Record) -> None:
@@ -194,3 +203,8 @@ def test_cli_generate_and_info(tmp_path, monkeypatch, capsys) -> None:
     assert json.loads(out.read_text())["type"] == "Collection"
     assert run(["info", str(MAPSPAM)]) == 0
     assert "spam2020" in capsys.readouterr().out
+    # A record STAC cannot hold is still a valid record
+    plain = tmp_path / "plain.yaml"
+    plain.write_text(yaml.safe_dump(read_record(MAPSPAM) | {"spatial": {}}))
+    assert run(["info", str(plain)]) == 0
+    assert "not published" in capsys.readouterr().out

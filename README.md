@@ -88,8 +88,14 @@ See [`ROADMAP.md`](ROADMAP.md) for remaining work written up as suggested issues
 
 ## Adding an output format
 
-Add `formats/<name>.py` (or a package) with a `convert(record: dict) -> dict`
-function. Nothing else needs to change: the CLI lists whatever is in `formats/`.
+Add `formats/<name>.py` (or a package) with two functions:
+
+- `convert(record: dict) -> dict`: the record in that format.
+- `summary(record: dict, folder: Path) -> dict`: a few counts of what it would
+  publish, shown by `info`.
+
+Both raise `ValueError` when the format cannot hold the record. Nothing else
+needs to change: `generate` and `info` pick up whatever is in `formats/`.
 
 ## How data entries become Items
 
