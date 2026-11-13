@@ -76,6 +76,7 @@ def format_report(report: dict[str, Any]) -> str:
         f"title         {ident['title']}",
         f"resource_type {ident['resource_type']}",
         f"license       {ident['license']}",
+        f"version       {ident['version'] or '(none)'}",
         "",
         f"bbox          {cov['bbox']}",
         f"crs           {cov['crs'] or '(none)'}",
@@ -84,6 +85,7 @@ def format_report(report: dict[str, Any]) -> str:
         f"structures    {', '.join(content['structures']) or '(none)'}",
         f"dimensions    {', '.join(content['dimensions']) or '(none)'}",
         f"variables     {', '.join(content['variables']) or '(none)'}",
+        f"data entries  {content['data_entries']}",
         f"processing    {', '.join(n for n in content['processing_steps'] if n) or '(none)'}",
         "",
     ]

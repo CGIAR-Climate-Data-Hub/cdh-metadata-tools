@@ -121,7 +121,10 @@ def test_report(mapspam: Record) -> None:
     assert rep["content"]["structures"] == ["zarr", "cogs"]
     assert rep["outputs"]["stac"]["items"] == 1
     assert "datacube" in rep["outputs"]["stac"]["exts"]
-    assert "stac items    1" in format_report(rep)
+    text = format_report(rep)
+    assert "stac items    1" in text
+    assert "version       v2r2" in text
+    assert "data entries  2" in text
 
 
 def test_report_says_when_a_target_cannot_publish(mapspam: Record) -> None:
