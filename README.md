@@ -73,7 +73,8 @@ src/cdh_metadata_tools/
   targets/
     __init__.py     # convert(), summary(), get() and the TARGETS list
     stac/
-      __init__.py   # the record-to-Collection mapping
+      __init__.py   # exports convert(), summary() and to_collection()
+      collection.py # the record-to-Collection mapping
       template.py   # expands an href_template into its files
       items.py      # templated, inventoried and per-area entries as Items
       assets.py     # what goes on one asset: size, mirrors, projection, bands

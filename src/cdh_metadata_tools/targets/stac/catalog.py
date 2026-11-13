@@ -15,7 +15,7 @@ from pystac.layout import TemplateLayoutStrategy
 
 from cdh_metadata_tools.io import load
 
-from . import to_collection
+from .collection import to_collection
 from .items import to_items
 
 log = logging.getLogger(__name__)
