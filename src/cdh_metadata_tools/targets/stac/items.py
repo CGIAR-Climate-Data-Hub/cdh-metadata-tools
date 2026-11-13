@@ -15,7 +15,7 @@ import pystac
 from pystac.extensions.projection import ProjectionExtension
 
 from cdh_metadata_tools.targets import get
-from cdh_metadata_tools.validation import FetchError
+from cdh_metadata_tools.validation import TIMEOUT, FetchError
 
 from .common import (
     add_alternates,
@@ -90,7 +90,7 @@ def _inventory(url: str, base: str, folder: Path) -> list[File]:
     remote = "://" in url
     try:
         if remote:
-            with urlopen(url) as response:
+            with urlopen(url, timeout=TIMEOUT) as response:
                 text = response.read().decode("utf-8-sig")
         else:
             text = (folder / url).read_text(encoding="utf-8-sig")

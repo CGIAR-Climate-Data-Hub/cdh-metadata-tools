@@ -18,6 +18,9 @@ from jsonschema.exceptions import best_match, relevance
 
 SPEC_URL = "https://cgiar-climate-data-hub.github.io/cdh-metadata-standard"
 
+# Seconds to wait on a download. Without a limit a server that stops answering stalls a build
+TIMEOUT = 30
+
 
 class FetchError(Exception):
     """A download a record depends on failed.
@@ -34,7 +37,7 @@ def load_schema(version: str, schema_path: str | Path | None = None) -> dict[str
         return json.loads(Path(schema_path).read_text(encoding="utf-8"))
     url = f"{SPEC_URL}/{version}/schemas/profiles/cdh.schema.bundled.json"
     try:
-        with urlopen(url, timeout=30) as response:
+        with urlopen(url, timeout=TIMEOUT) as response:
             return json.load(response)
     except OSError as error:
         raise FetchError(f"cannot fetch the schema for {version}: {error}") from None

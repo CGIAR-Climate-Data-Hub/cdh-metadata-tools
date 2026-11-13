@@ -606,8 +606,8 @@ def test_unreadable_inventory(tmp_path, monkeypatch, caplog):
     assert "cannot read inventory ./missing.csv" in caplog.text
 
     # A failed download may be the network: the build stops
-    def offline(url):
-        raise OSError("network is down")
+    def offline(url, timeout):
+        raise TimeoutError("timed out")
 
     monkeypatch.setattr("cdh_metadata_tools.targets.stac.items.urlopen", offline)
     with pytest.raises(
