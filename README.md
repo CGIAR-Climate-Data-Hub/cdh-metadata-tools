@@ -31,6 +31,7 @@ uv run metadata-tools generate  examples/example-dataset.yaml --target stac
 uv run metadata-tools generate  examples/example-dataset.yaml --output collection.json
 
 # Build a static STAC catalog. Every collection is rebuilt on each run.
+uv run metadata-tools build ../catalog/records out --validate
 uv run metadata-tools build ../catalog/records out --base-url https://example.org/stac --validate
 ```
 
@@ -140,12 +141,21 @@ file and pass it with `--catalog`:
 ## Links and hosting
 
 Links inside the catalog are relative, so `out` can be served from any host,
-or opened from disk, without rebuilding. Only the root catalog states its
-address, from `--base-url`. Build locally, then upload the folder with a tool
-such as `rclone`.
+or opened from disk, without rebuilding. `--base-url` decides whether the
+catalog also says where it lives:
 
-`--absolute` writes every link as a full URL and gives every object a self
-link.
+| Command | Links | Stated address |
+| --- | --- | --- |
+| `build records out` | relative | none |
+| `build records out --base-url URL` | relative | on the root catalog only |
+| `build records out --base-url URL --absolute` | full URLs | on every object |
+
+Leave `--base-url` out for a catalog you open from disk or hand over as a
+folder. Give it for one you publish: build locally, then upload the folder
+with a tool such as `rclone`. `--absolute` needs `--base-url`.
+
+In STAC's terms these are a self-contained, a relative published and an
+absolute published catalog.
 
 ## What build does on each run
 

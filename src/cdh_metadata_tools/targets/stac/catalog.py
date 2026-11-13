@@ -31,7 +31,7 @@ PARQUET_OVER = 1000
 def build(
     records_dir: Path,
     out_dir: Path,
-    base_url: str,
+    base_url: str | None = None,
     *,
     catalog: Path | None = None,
     absolute: bool = False,
@@ -46,14 +46,20 @@ def build(
     `catalog` is a STAC Catalog JSON file to use as the root: its id, title, description,
     and any extra fields or links are kept.
 
-    Links inside the catalog are relative, so the output can be hosted anywhere, and only
-    the root states its address (`base_url`). `absolute` writes every link as a full URL.
+    Links inside the catalog are relative, so the output can be hosted anywhere. With a
+    `base_url` the root also states its address. Without one nothing does, which suits a
+    catalog opened from disk. `absolute` writes every link as a full URL.
     """
-    base_url = base_url.rstrip("/")
+    if absolute and not base_url:
+        raise ValueError("absolute links need a base URL")
+    published = base_url is not None
+    # Without an address the folder itself is the base. It is used to work out relative
+    # links and is never written
+    base_url = base_url.rstrip("/") if base_url else out_dir.resolve().as_posix()
     root = _root(catalog, f"{base_url}/catalog.json")
     # pystac turns links relative or absolute when it saves, from this one setting
     kind = "ABSOLUTE_PUBLISHED" if absolute else "RELATIVE_PUBLISHED"
-    root.catalog_type = pystac.CatalogType(kind)
+    root.catalog_type = pystac.CatalogType(kind if published else "SELF_CONTAINED")
     if validate:
         root.validate()
 
@@ -78,7 +84,9 @@ def build(
     for stale in out_dir.glob("*/collection.json"):
         if stale.parent.name not in built:
             shutil.rmtree(stale.parent)
-    root.save_object(dest_href=str(out_dir / "catalog.json"))
+    root.save_object(
+        include_self_link=published, dest_href=str(out_dir / "catalog.json")
+    )
     return built
 
 

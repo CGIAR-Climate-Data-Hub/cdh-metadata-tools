@@ -5,7 +5,7 @@ Subcommands (pygeometa-style):
     metadata-tools info      RECORD.yaml         what a record holds and produces
     metadata-tools validate  RECORD.yaml         check against the CDH JSON Schema
     metadata-tools generate  RECORD.yaml [--target stac] [--output out.json]
-    metadata-tools build     RECORDS_DIR OUT_DIR --base-url URL
+    metadata-tools build     RECORDS_DIR OUT_DIR [--base-url URL]
 """
 
 import argparse
@@ -61,7 +61,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument("records_dir", type=Path)
     p_build.add_argument("out_dir", type=Path)
     p_build.add_argument(
-        "--base-url", required=True, help="URL the catalog is published at"
+        "--base-url",
+        help="URL the catalog is published at, stated on the root; omit for a "
+        "catalog that names no address",
     )
     p_build.add_argument(
         "--catalog",
@@ -72,7 +74,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument(
         "--absolute",
         action="store_true",
-        help="write full URLs in every link; the default is relative links",
+        help="write full URLs in every link; needs --base-url. The default is "
+        "relative links",
     )
     p_build.add_argument(
         "--validate", action="store_true", help="check output against STAC schemas"

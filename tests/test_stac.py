@@ -808,6 +808,23 @@ def test_describedby_sidecars_are_linked(tmp_path):
     assert expected | {"href": "https://x.org/a/guide.md"} in links
 
 
+def test_without_a_base_url_nothing_states_an_address(tmp_path):
+    out = tmp_path / "out"
+    write_record(tmp_path / "records", "a")
+    assert build(tmp_path / "records", out) == ["a"]
+
+    root = links_of(out / "catalog.json")
+    assert "self" not in root
+    assert root["child"] == "./a/collection.json"
+    assert links_of(out / "a" / "collection.json")["root"] == "../catalog.json"
+    # The folder was only the base for working out links. It is written nowhere
+    for path in out.rglob("*.json"):
+        assert str(tmp_path) not in path.read_text()
+
+    with pytest.raises(ValueError, match="absolute links need a base URL"):
+        build(tmp_path / "records", out, absolute=True)
+
+
 def test_absolute_links_carry_the_base_url(tmp_path):
     out = tmp_path / "out"
     write_record(tmp_path / "records", "a")
