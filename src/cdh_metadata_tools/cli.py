@@ -83,7 +83,8 @@ def build_parser() -> argparse.ArgumentParser:
 def run(argv: list[str] | None = None) -> int:
     """Run the CLI. A bad record or failed download is one line, not a traceback."""
     args = build_parser().parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    # Warnings only. At INFO, rustac logs every Item it writes to a parquet file
+    logging.basicConfig(format="%(message)s")
     try:
         return _dispatch(args)
     except (ValueError, FetchError) as error:
