@@ -88,7 +88,9 @@ def build_parser() -> argparse.ArgumentParser:
         "relative links",
     )
     p_build.add_argument(
-        "--validate", action="store_true", help="check output against STAC schemas"
+        "--no-validate",
+        action="store_true",
+        help="skip checking the output against the STAC schemas, which needs network",
     )
     return parser
 
@@ -138,7 +140,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         args.base_url,
         catalog=args.catalog,
         absolute=args.absolute,
-        validate=args.validate,
+        validate=not args.no_validate,
         schema_file=args.schema_file,
     )
     print(f"built {len(built)}: {', '.join(built)}")

@@ -224,7 +224,9 @@ def test_every_command_works_offline_with_a_schema_file(tmp_path, monkeypatch) -
     records = tmp_path / "records" / "example"
     records.mkdir(parents=True)
     (records / "example.yaml").write_text(EXAMPLE.read_text())
-    assert run(["build", str(records.parent), str(tmp_path / "out"), *local]) == 0
+    # The STAC schemas are downloaded too, so an offline build skips that check
+    out = str(tmp_path / "out")
+    assert run(["build", str(records.parent), out, *local, "--no-validate"]) == 0
 
 
 def test_a_failed_schema_download_names_the_file(tmp_path, monkeypatch, capsys) -> None:

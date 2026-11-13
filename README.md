@@ -31,8 +31,8 @@ uv run metadata-tools generate  examples/example-dataset.yaml --target stac
 uv run metadata-tools generate  examples/example-dataset.yaml --output collection.json
 
 # Build a static STAC catalog. Every collection is rebuilt on each run.
-uv run metadata-tools build ../catalog/records out --validate
-uv run metadata-tools build ../catalog/records out --base-url https://example.org/stac --validate
+uv run metadata-tools build ../catalog/records out
+uv run metadata-tools build ../catalog/records out --base-url https://example.org/stac
 ```
 
 `generate` prints one record as a STAC Collection. `build` writes the whole
@@ -40,7 +40,7 @@ catalog: the root, every Collection, and their Items.
 
 Every command checks its records, and downloads the schema for each record's
 version to do so. Pass `--schema-file` to any command to check against a local
-copy instead, with no network.
+copy instead. A fully offline `build` also needs `--no-validate`.
 
 As a library:
 
@@ -177,7 +177,9 @@ DuckDB, `rustac` or `stac-geoparquet`. A file beside a record is copied beside i
 collection only when the record points at it with a relative location, such as
 an inventory CSV.
 
-`--validate` checks every Collection and the first Item of each data entry.
+`build` checks its output against the STAC schemas: the root catalog, every
+Collection and the first Item of each data entry. The schemas are downloaded.
+`--no-validate` skips the check, for a quick run or one with no network.
 
 ## Status
 

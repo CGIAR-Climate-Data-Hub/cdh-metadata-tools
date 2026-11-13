@@ -35,7 +35,7 @@ def build(
     *,
     catalog: Path | None = None,
     absolute: bool = False,
-    validate: bool = False,
+    validate: bool = True,
     schema_file: Path | None = None,
 ) -> list[str]:
     """Make `out_dir` the catalog of the records in `records_dir`. Returns the ids built.
@@ -51,8 +51,9 @@ def build(
     `base_url` the root also states its address. Without one nothing does, which suits a
     catalog opened from disk. `absolute` writes every link as a full URL.
 
-    `schema_file` is a local CDH JSON Schema to check the records against, for a build
-    with no network.
+    `validate` checks the root, every Collection and the first Item of each data entry
+    against the STAC schemas, which are downloaded. `schema_file` is a local CDH JSON Schema
+    to check the records against. A build with no network needs it and `validate=False`.
     """
     if absolute and not base_url:
         raise ValueError("absolute links need a base URL")

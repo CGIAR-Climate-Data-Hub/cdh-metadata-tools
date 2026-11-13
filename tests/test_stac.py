@@ -5,11 +5,16 @@ import rustac
 import yaml
 
 from cdh_metadata_tools.targets import convert
-from cdh_metadata_tools.targets.stac import to_collection
-from cdh_metadata_tools.targets.stac.catalog import build
+from cdh_metadata_tools.targets.stac import catalog, to_collection
 from cdh_metadata_tools.targets.stac.items import to_items
 from cdh_metadata_tools.targets.stac.template import axis_values, expand
 from cdh_metadata_tools.validation import FetchError
+
+
+def build(*args, **kwargs):
+    """The catalog builder without the STAC schema check, which needs the network."""
+    return catalog.build(*args, validate=False, **kwargs)
+
 
 DAILY: dict = {
     "name": "time",
