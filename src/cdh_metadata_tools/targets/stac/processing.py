@@ -1,18 +1,10 @@
 """`processing[]` as Processing extension fields and provenance links (mapping-stac.md 7)."""
 
 import pystac
-from pystac.extensions.base import ExtensionManagementMixin
 from pystac.utils import datetime_to_str
 
 from .common import period
-
-
-class Processing(ExtensionManagementMixin[pystac.Collection]):
-    """Declares the Processing extension, which pystac does not ship."""
-
-    @classmethod
-    def get_schema_uri(cls) -> str:
-        return "https://stac-extensions.github.io/processing/v1.2.0/schema.json"
+from .extensions import Processing
 
 
 def add_provenance(collection: pystac.Collection, record: dict) -> None:

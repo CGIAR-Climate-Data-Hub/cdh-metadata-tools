@@ -1,18 +1,14 @@
-"""What a data entry holds, as datacube, table, projection and band fields (mapping-stac.md 4.3, 4.4)."""
+"""A data entry's dimensions and variables, as datacube or table fields (mapping-stac.md 4.3, 4.4)."""
 
 import math
-import re
-import unicodedata
 
 import pystac
-from pystac.extensions.classification import ClassificationExtension
-from pystac.extensions.datacube import DatacubeExtension, Dimension, Variable
-from pystac.extensions.projection import ProjectionExtension
+from pystac.extensions.datacube import Dimension, Variable
 from pystac.extensions.table import Column, TableExtension
 from pystac.utils import datetime_to_str
 
-from .common import footprint, interval, period, proj_code
-from .processing import add_steps
+from .common import footprint, interval, period
+from .extensions import Datacube
 from .template import structures_of
 
 # The only `data_type` values the datacube extension accepts
@@ -22,32 +18,13 @@ NUMERIC_TYPES = {
 }
 
 
-class Datacube(DatacubeExtension):
-    """pystac's datacube extension, declared as v2.3.0.
-
-    pystac 1.16 pins v2.2.0, whose schema does not check `nodata` or `data_type` on variables.
-    Drop this class once pystac declares v2.3.0 itself.
-    """
-
-    @classmethod
-    def get_schema_uri(cls) -> str:
-        return "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
-
-
-def describe(
-    target: pystac.Asset | pystac.ItemAssetDefinition,
-    record: dict,
-    entry: dict,
-    held: list | None = None,
+def add_structures(
+    target: pystac.Asset | pystac.ItemAssetDefinition, record: dict, entry: dict
 ) -> None:
-    """Add the fields that describe what a data entry holds: a datacube or a table.
+    """Describe a data entry's structures as a datacube or a table.
 
     An entry holding any structure with a gridded x/y axis is a datacube, and all its
     structures go there. Otherwise it is a table. Nothing is added when it has no structures.
-    Every entry also gets the record's `proj:code` and its own processing steps, and a
-    raster file its band fields.
-    `held` names the variables one file of the entry holds, when its files are split on them.
-    `target` must already belong to its Collection, so pystac can declare the extension there.
     """
     structures = structures_of(record, entry)
     dimensions = [
@@ -57,11 +34,6 @@ def describe(
         _cube(target, structures, record, footprint(record, entry))
     else:
         _table(target, structures)
-    if code := proj_code(record):
-        ProjectionExtension.ext(target, add_if_missing=True).code = code
-    if isinstance(target, pystac.Asset):
-        add_bands(target, record, entry, held)
-    add_steps(target, record, entry)
 
 
 def _cube(target, structures: list[dict], record: dict, box: list[float]) -> None:
@@ -89,7 +61,7 @@ def _table(target, structures: list[dict]) -> None:
             *structure.get("dimensions", []),
             *structure.get("variables", []),
         ]:
-            column = _pick(field, "name", "description")
+            column = pick(field, "name", "description")
             if "data_type" in field:
                 column["type"] = field["data_type"]
             columns.setdefault(field["name"], Column(column))
@@ -102,7 +74,7 @@ def _table(target, structures: list[dict]) -> None:
         table.primary_geometry = geometry
 
 
-def _pick(source: dict, *keys: str) -> dict:
+def pick(source: dict, *keys: str) -> dict:
     return {key: source[key] for key in keys if key in source}
 
 
@@ -120,7 +92,7 @@ def _dimension(dimension: dict, record: dict, box: list[float]) -> dict[str, dic
                 "type": "spatial",
                 "axis": axis,
                 "extent": dimension.get("extent", derived),
-                **_pick(dimension, "step", "unit", "description"),
+                **pick(dimension, "step", "unit", "description"),
             }
         return members
 
@@ -132,7 +104,7 @@ def _dimension(dimension: dict, record: dict, box: list[float]) -> dict[str, dic
         )
         extent = [moment and datetime_to_str(moment) for moment in (start, end)]
         member = {"type": "temporal", "extent": extent}
-        return {name: member | _pick(dimension, "values", "step", "description")}
+        return {name: member | pick(dimension, "values", "step", "description")}
 
     values = dimension.get("values") or [
         c["value"] for c in dimension.get("categories", [])
@@ -144,17 +116,17 @@ def _dimension(dimension: dict, record: dict, box: list[float]) -> dict[str, dic
         member["extent"] = [min(values), max(values)]
     if values:
         member["values"] = values
-    return {name: member | _pick(dimension, "unit", "reference_system", "description")}
+    return {name: member | pick(dimension, "unit", "reference_system", "description")}
 
 
 def _variable(variable: dict, dimensions: list[str]) -> dict:
     member = {"dimensions": dimensions, "type": "data"}
-    return member | _pick(variable, "description") | _physical(variable)
+    return member | pick(variable, "description") | physical(variable)
 
 
-def _physical(variable: dict) -> dict:
+def physical(variable: dict) -> dict:
     """A variable's unit, numeric type and fill value, as datacube and STAC bands spell them."""
-    fields = _pick(variable, "unit")
+    fields = pick(variable, "unit")
     if variable.get("data_type") in NUMERIC_TYPES:
         fields["data_type"] = variable["data_type"]
     if "nodata" in variable:
@@ -164,51 +136,3 @@ def _physical(variable: dict) -> dict:
             nodata = str(nodata).lower()
         fields["nodata"] = nodata
     return fields
-
-
-def add_bands(
-    asset: pystac.Asset, record: dict, entry: dict, held: list | None = None
-) -> None:
-    """Describe a raster file with the STAC 1.1 band fields (mapping-stac.md 4.4).
-
-    `held` names the variables this file holds, when the entry's files are split on them.
-    One variable describes the whole file, so its fields sit on the asset: the file may
-    hold many bands of it, one per crop say, and a `bands` list would claim a count.
-    Several variables are one band each. Integer categories go wherever the variable does.
-    """
-    if not (asset.media_type or "").startswith("image/"):
-        return
-    variables = {
-        variable["name"]: variable
-        for structure in structures_of(record, entry)
-        for variable in structure.get("variables", [])
-        if held is None or variable["name"] in held
-    }
-    if len(variables) == 1:
-        (variable,) = variables.values()
-        asset.extra_fields.update(_physical(variable) | _classes(variable))
-    elif variables:
-        asset.extra_fields["bands"] = [
-            _pick(variable, "name", "description")
-            | _physical(variable)
-            | _classes(variable)
-            for variable in variables.values()
-        ]
-    if any(map(_classes, variables.values())):
-        ClassificationExtension.ensure_owner_has_extension(asset, add_if_missing=True)
-
-
-def _classes(variable: dict) -> dict:
-    """Integer `categories` as classification classes. Other codes stay in a sidecar."""
-    categories = variable.get("categories", [])
-    if not categories or not all(isinstance(c["value"], int) for c in categories):
-        return {}
-    classes = []
-    for category in categories:
-        # The class name is the label cut down to ASCII letters, digits, `_` and `-`
-        label = unicodedata.normalize("NFKD", category["label"])
-        name = re.sub(r"[^0-9A-Za-z_-]+", "_", label.encode("ascii", "ignore").decode())
-        name = name.strip("_") or str(category["value"])
-        named = {"value": category["value"], "name": name, "title": category["label"]}
-        classes.append(named | _pick(category, "description"))
-    return {"classification:classes": classes}

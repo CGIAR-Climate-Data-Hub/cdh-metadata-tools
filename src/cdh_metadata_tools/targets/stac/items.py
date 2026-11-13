@@ -17,9 +17,8 @@ from pystac.extensions.projection import ProjectionExtension
 from cdh_metadata_tools.targets import get
 from cdh_metadata_tools.validation import TIMEOUT, FetchError
 
+from .assets import add_alternates, add_bands, add_file_size
 from .common import (
-    add_alternates,
-    add_file_size,
     cdh_extension,
     footprint,
     interval,
@@ -27,7 +26,6 @@ from .common import (
     period,
     proj_code,
 )
-from .structures import add_bands
 from .template import File, expand, structures_of
 
 log = logging.getLogger(__name__)

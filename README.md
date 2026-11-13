@@ -76,9 +76,11 @@ src/cdh_metadata_tools/
       __init__.py   # the record-to-Collection mapping
       template.py   # expands an href_template into its files
       items.py      # templated, inventoried and per-area entries as Items
+      assets.py     # what goes on one asset: size, mirrors, projection, bands
       structures.py # dimensions and variables as datacube or table fields
       processing.py # processing steps as fields and provenance links
-      common.py     # date, bbox and lookup helpers the others share
+      extensions.py # the extensions pystac lacks, and the version of each
+      common.py     # date, bbox and other helpers that read a record
       catalog.py    # build(), the static catalog builder
 examples/           # sample record
 tests/              # pytest (+ tests/data/mapspam2020.yaml real fixture)

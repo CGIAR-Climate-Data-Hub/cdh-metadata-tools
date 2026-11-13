@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import pystac
-from pystac.extensions.base import ExtensionManagementMixin
 from pystac.extensions.scientific import ScientificExtension
 from pystac.extensions.version import VersionExtension
 from pystac.utils import datetime_to_str
@@ -13,19 +12,18 @@ from pystac.utils import datetime_to_str
 from cdh_metadata_tools.targets import get
 from cdh_metadata_tools.validation import SPEC_URL
 
+from .assets import add_alternates, add_file_size, describe
 from .common import (
     ITEM_KINDS,
-    add_alternates,
-    add_file_size,
     bboxes,
     cdh_extension,
     interval,
     kind,
     period,
 )
+from .extensions import Contacts, Themes
 from .items import to_items
 from .processing import add_provenance
-from .structures import describe
 from .template import File, expand, structures_of
 
 log = logging.getLogger(__name__)
@@ -54,22 +52,6 @@ COPIED = (
     "climate.bias_adjustment",
     "climate.downscaling",
 )
-
-
-class Contacts(ExtensionManagementMixin[pystac.Collection]):
-    """Declares the Contacts extension, which pystac does not ship."""
-
-    @classmethod
-    def get_schema_uri(cls) -> str:
-        return "https://stac-extensions.github.io/contacts/v0.1.1/schema.json"
-
-
-class Themes(ExtensionManagementMixin[pystac.Collection]):
-    """Declares the Themes extension, which pystac does not ship."""
-
-    @classmethod
-    def get_schema_uri(cls) -> str:
-        return "https://stac-extensions.github.io/themes/v1.0.0/schema.json"
 
 
 def convert(record: dict) -> dict:
