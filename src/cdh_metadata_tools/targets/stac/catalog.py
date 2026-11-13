@@ -62,25 +62,23 @@ def build(
     base_url = base_url.rstrip("/") if base_url else out_dir.resolve().as_posix()
     root = _root(catalog, f"{base_url}/catalog.json")
     # pystac turns links relative or absolute when it saves, from this one setting
-    kind = "ABSOLUTE_PUBLISHED" if absolute else "RELATIVE_PUBLISHED"
-    root.catalog_type = pystac.CatalogType(kind if published else "SELF_CONTAINED")
+    if absolute:
+        root.catalog_type = pystac.CatalogType.ABSOLUTE_PUBLISHED
+    elif published:
+        root.catalog_type = pystac.CatalogType.RELATIVE_PUBLISHED
+    else:
+        root.catalog_type = pystac.CatalogType.SELF_CONTAINED
     if validate:
         root.validate()
 
     built = []
     for path in sorted(records_dir.glob("*/*.yaml")):
         record = load(path, schema_file)
-        url = f"{base_url}/{record['id']}"
         try:
-            _write(record, path.parent, root, url, out_dir / record["id"], validate)
+            _write(record, path.parent, root, out_dir / record["id"], validate)
         except ValueError as error:
             log.warning("skipped %s", error)
             continue
-        # NOTE: every collection hangs off the root. `parent` and version links come later
-        child = f"{url}/collection.json"
-        root.add_link(
-            pystac.Link("child", child, pystac.MediaType.JSON, record["title"])
-        )
         built.append(record["id"])
 
     # A collection whose record is gone, or can no longer be encoded, is removed.
@@ -98,7 +96,6 @@ def _write(
     record: dict,
     folder: Path,
     root: pystac.Catalog,
-    url: str,
     out: Path,
     validate: bool,
 ) -> None:
@@ -109,27 +106,26 @@ def _write(
     collection = to_collection(record)
     items = to_items(record, folder, validate=validate)
     side_files = _side_files(record, folder)
-    # Set the Collection's href before linking: pystac finds a self link by scanning
-    # all links, so it must come before thousands of item links.
-    collection.set_self_href(f"{url}/collection.json")
-    collection.set_root(root)
-    collection.set_parent(root)
+    # add_child links the two and gives the Collection its address, <root>/<id>/collection.json.
+    # It comes before the Items: pystac finds a self link by scanning all links.
+    # NOTE: every collection hangs off the root. `parent` and version links come later
+    root.add_child(collection, title=record["title"])
+    url = collection.self_href.removesuffix("/collection.json")
     in_parquet = len(items) > PARQUET_OVER
     if in_parquet:
         # One link to the file stands in for a link to each Item
         title = "STAC GeoParquet of this collection's Items"
-        media_type = "application/vnd.apache.parquet"
+        media_type = pystac.MediaType.VND_APACHE_PARQUET
         link = pystac.Link("items", f"{url}/items.parquet", media_type, title)
         collection.add_link(link)
         for item in items:
             item.collection_id = collection.id
     else:
         collection.add_items(items, strategy=ITEM_LAYOUT)
-    absolute = root.catalog_type == pystac.CatalogType.ABSOLUTE_PUBLISHED
+    absolute = not root.is_relative()
     if absolute:
         # Links to side files are relative in the record. pystac resolves them here
-        for asset in collection.assets.values():
-            asset.href = asset.get_absolute_href() or asset.href
+        collection.make_asset_hrefs_absolute()
         for link in collection.get_links("describedby") + collection.get_links("items"):
             link.target = link.get_absolute_href() or link.target
     if validate:
@@ -188,8 +184,7 @@ def _root(catalog: Path | None, href: str) -> pystac.Catalog:
         )
     root = pystac.Catalog.from_file(str(catalog))
     # Keep the author's links. Navigation links are rebuilt on every run
-    navigation = {"self", "root", "parent", "child", "item"}
-    root.links = [link for link in root.links if link.rel not in navigation]
+    root.remove_hierarchical_links()
     root.set_self_href(href)
     root.set_root(root)
     return root

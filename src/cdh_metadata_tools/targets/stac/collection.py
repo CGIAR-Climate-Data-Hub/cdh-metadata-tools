@@ -24,6 +24,7 @@ from .common import (
 from .extensions import Contacts, Themes
 from .items import to_items
 from .processing import add_provenance
+from .structures import pick
 from .template import File, expand, structures_of
 
 log = logging.getLogger(__name__)
@@ -108,16 +109,16 @@ def _add_record_fields(collection: pystac.Collection, record: dict) -> None:
         Themes.ensure_has_extension(collection, add_if_missing=True)
     publications = _publications(record)
     if "doi" in record or "citation" in record or publications:
+        citation = _citation(record.get("citation"), record["title"])
         sci = ScientificExtension.ext(collection, add_if_missing=True)
-        sci.doi = record.get("doi")
-        sci.citation = _citation(record.get("citation"), record["title"])
+        sci.apply(doi=record.get("doi"), citation=citation)
         if publications:
             # Written directly: pystac's Publication emits `citation: null` for a bare DOI
             collection.extra_fields["sci:publications"] = publications
-    release = VersionExtension.ext(collection, add_if_missing=True)
-    release.version = str(record["version"])
     # NOTE: `previous_version` needs superseded releases published first
-    release.deprecated = record.get("deprecated")
+    VersionExtension.ext(collection, add_if_missing=True).apply(
+        version=str(record["version"]), deprecated=record.get("deprecated")
+    )
 
 
 def _add_links(collection: pystac.Collection, record: dict) -> None:
@@ -125,16 +126,10 @@ def _add_links(collection: pystac.Collection, record: dict) -> None:
     for link in record.get("additional_links", []):
         # NOTE: a link naming another record by `id` waits until ids resolve to URLs
         if "url" in link:
-            extra = (
-                {"description": link["description"]} if "description" in link else {}
-            )
+            extra = pick(link, "description")
+            title = link.get("title")
             collection.add_link(
-                pystac.Link(
-                    link["rel"],
-                    link["url"],
-                    title=link.get("title"),
-                    extra_fields=extra,
-                )
+                pystac.Link(link["rel"], link["url"], title=title, extra_fields=extra)
             )
 
 
@@ -292,7 +287,7 @@ def _add_index(
     add_alternates(asset, index["locations"], path)
     if index["format"] == "stac-geoparquet":
         # The file holds Items, so a STAC client is pointed at it as it would be at an API
-        media_type = index.get("media_type", "application/vnd.apache.parquet")
+        media_type = index.get("media_type", pystac.MediaType.VND_APACHE_PARQUET)
         collection.add_link(pystac.Link("items", asset.href, media_type, asset.title))
     return asset
 
