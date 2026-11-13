@@ -31,3 +31,11 @@ def load(path: str | Path) -> dict[str, Any]:
     if errors:
         raise ValueError(f"{path}: {errors[0]}")
     return record
+
+
+def get(record: dict, path: str):
+    """Look up a dotted path such as "spatial.bbox". None if any part is missing."""
+    value = record
+    for key in path.split("."):
+        value = value.get(key) if isinstance(value, dict) else None
+    return value

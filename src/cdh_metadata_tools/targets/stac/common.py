@@ -4,7 +4,7 @@ import calendar
 import re
 from datetime import UTC, datetime
 
-from cdh_metadata_tools.targets import get
+from cdh_metadata_tools.io import get
 from cdh_metadata_tools.validation import SPEC_URL
 
 from .template import TOKEN, structures_of

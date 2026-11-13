@@ -7,8 +7,6 @@ A target exposes two functions, both taking a checked record (see `io.load`):
   few counts for `metadata-tools info`. `folder` is where the record file lives.
 
 Both raise ValueError when the target cannot hold the record.
-
-`get` reads a nested field of a record, for any target to use.
 """
 
 from importlib import import_module
@@ -26,11 +24,3 @@ def convert(record: dict, target: str = "stac") -> dict:
 def summary(record: dict, folder: Path, target: str = "stac") -> dict:
     """What the module named `target` would publish from a record."""
     return import_module(f"{__name__}.{target}").summary(record, folder)
-
-
-def get(record: dict, path: str):
-    """Look up a dotted path such as "spatial.bbox". None if any part is missing."""
-    value = record
-    for key in path.split("."):
-        value = value.get(key) if isinstance(value, dict) else None
-    return value

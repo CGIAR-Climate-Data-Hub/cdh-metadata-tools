@@ -68,11 +68,11 @@ items = to_items(record, Path("examples"))  # the folder the record lives in
 ```
 src/cdh_metadata_tools/
   cli.py            # argparse CLI: info / validate / generate / build
-  io.py             # read authoring YAML; load() also checks it
+  io.py             # read authoring YAML; load() also checks it; get() reads a field
   validation.py     # JSON Schema validation against the record's release
   report.py         # sanity report powering `info`
   targets/
-    __init__.py     # convert(), summary(), get() and the TARGETS list
+    __init__.py     # convert(), summary() and the TARGETS list
     stac/
       __init__.py   # exports convert(), summary() and to_collection()
       collection.py # the record-to-Collection mapping

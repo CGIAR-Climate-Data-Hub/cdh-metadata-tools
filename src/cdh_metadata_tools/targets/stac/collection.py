@@ -9,7 +9,7 @@ from pystac.extensions.scientific import ScientificExtension
 from pystac.extensions.version import VersionExtension
 from pystac.utils import datetime_to_str
 
-from cdh_metadata_tools.targets import get
+from cdh_metadata_tools.io import get
 from cdh_metadata_tools.validation import SPEC_URL
 
 from .assets import add_alternates, add_file_size, describe

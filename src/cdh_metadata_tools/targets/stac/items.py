@@ -14,7 +14,7 @@ from urllib.request import urlopen
 import pystac
 from pystac.extensions.projection import ProjectionExtension
 
-from cdh_metadata_tools.targets import get
+from cdh_metadata_tools.io import get
 from cdh_metadata_tools.validation import TIMEOUT, FetchError
 
 from .assets import add_alternates, add_bands, add_file_size
