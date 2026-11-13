@@ -36,6 +36,7 @@ def build(
     catalog: Path | None = None,
     absolute: bool = False,
     validate: bool = False,
+    schema_file: Path | None = None,
 ) -> list[str]:
     """Make `out_dir` the catalog of the records in `records_dir`. Returns the ids built.
 
@@ -49,6 +50,9 @@ def build(
     Links inside the catalog are relative, so the output can be hosted anywhere. With a
     `base_url` the root also states its address. Without one nothing does, which suits a
     catalog opened from disk. `absolute` writes every link as a full URL.
+
+    `schema_file` is a local CDH JSON Schema to check the records against, for a build
+    with no network.
     """
     if absolute and not base_url:
         raise ValueError("absolute links need a base URL")
@@ -65,7 +69,7 @@ def build(
 
     built = []
     for path in sorted(records_dir.glob("*/*.yaml")):
-        record = load(path)
+        record = load(path, schema_file)
         url = f"{base_url}/{record['id']}"
         try:
             _write(record, path.parent, root, url, out_dir / record["id"], validate)

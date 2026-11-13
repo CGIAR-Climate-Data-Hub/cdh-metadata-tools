@@ -38,8 +38,9 @@ uv run metadata-tools build ../catalog/records out --base-url https://example.or
 `generate` prints one record as a STAC Collection. `build` writes the whole
 catalog: the root, every Collection, and their Items.
 
-Reading a record downloads the schema for its version. `validate` takes
-`--schema-file` to check against a local copy instead.
+Every command checks its records, and downloads the schema for each record's
+version to do so. Pass `--schema-file` to any command to check against a local
+copy instead, with no network.
 
 As a library:
 

@@ -209,3 +209,34 @@ def test_cli_generate_and_info(tmp_path, monkeypatch, capsys) -> None:
     plain.write_text(yaml.safe_dump(read_record(MAPSPAM) | {"spatial": {}}))
     assert run(["info", str(plain)]) == 0
     assert "not published" in capsys.readouterr().out
+
+
+def test_every_command_works_offline_with_a_schema_file(tmp_path, monkeypatch) -> None:
+    def offline(url, timeout):
+        raise OSError("network is down")
+
+    monkeypatch.setattr("cdh_metadata_tools.validation.urlopen", offline)
+    schema = tmp_path / "schema.json"
+    schema.write_text("{}")
+    local = ["--schema-file", str(schema)]
+    for command in ("validate", "info", "generate"):
+        assert run([command, str(EXAMPLE), *local]) == 0
+    records = tmp_path / "records" / "example"
+    records.mkdir(parents=True)
+    (records / "example.yaml").write_text(EXAMPLE.read_text())
+    assert run(["build", str(records.parent), str(tmp_path / "out"), *local]) == 0
+
+
+def test_a_failed_schema_download_names_the_file(tmp_path, monkeypatch, capsys) -> None:
+    def offline(url, timeout):
+        raise OSError("not found")
+
+    monkeypatch.setattr("cdh_metadata_tools.validation.urlopen", offline)
+    path = tmp_path / "future.yaml"
+    path.write_text("cdh_schema_version: v9.9.9\nid: x\n")
+    for command in ("validate", "info", "generate"):
+        assert run([command, str(path)]) == 2
+        assert (
+            f"error: {path}: cannot fetch the schema for v9.9.9"
+            in capsys.readouterr().err
+        )

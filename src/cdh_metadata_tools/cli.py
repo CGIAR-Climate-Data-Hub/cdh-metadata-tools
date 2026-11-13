@@ -15,11 +15,11 @@ import sys
 from pathlib import Path
 
 from cdh_metadata_tools import __version__
-from cdh_metadata_tools.io import load, read_record
+from cdh_metadata_tools.io import check, load
 from cdh_metadata_tools.report import build_report, format_report
 from cdh_metadata_tools.targets import TARGETS, convert
 from cdh_metadata_tools.targets.stac.catalog import build
-from cdh_metadata_tools.validation import FetchError, validate_record
+from cdh_metadata_tools.validation import FetchError
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,13 +29,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
-
-    p_info = sub.add_parser("info", help="sanity report on an authoring record")
-    p_info.add_argument("record", type=Path)
-
-    p_val = sub.add_parser("validate", help="validate an authoring record")
-    p_val.add_argument("record", type=Path)
-    p_val.add_argument(
+    # Every command checks records, so every command can do it offline
+    schema = argparse.ArgumentParser(add_help=False)
+    schema.add_argument(
         "--schema-file",
         type=Path,
         default=None,
@@ -43,7 +39,19 @@ def build_parser() -> argparse.ArgumentParser:
         "published schema for the record's version, which needs network",
     )
 
-    p_gen = sub.add_parser("generate", help="convert a record for a target")
+    p_info = sub.add_parser(
+        "info", parents=[schema], help="sanity report on an authoring record"
+    )
+    p_info.add_argument("record", type=Path)
+
+    p_val = sub.add_parser(
+        "validate", parents=[schema], help="validate an authoring record"
+    )
+    p_val.add_argument("record", type=Path)
+
+    p_gen = sub.add_parser(
+        "generate", parents=[schema], help="convert a record for a target"
+    )
     p_gen.add_argument("record", type=Path)
     p_gen.add_argument(
         "--target", default="stac", choices=TARGETS, help="what to convert to"
@@ -56,7 +64,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p_build = sub.add_parser(
-        "build", help="build a static STAC catalog from a folder of records"
+        "build",
+        parents=[schema],
+        help="build a static STAC catalog from a folder of records",
     )
     p_build.add_argument("records_dir", type=Path)
     p_build.add_argument("out_dir", type=Path)
@@ -97,12 +107,13 @@ def run(argv: list[str] | None = None) -> int:
 
 def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "info":
-        report = build_report(load(args.record), args.record.parent)
+        record = load(args.record, args.schema_file)
+        report = build_report(record, args.record.parent)
         print(format_report(report))
         return 0
 
     if args.command == "validate":
-        errors = validate_record(read_record(args.record), args.schema_file)
+        _, errors = check(args.record, args.schema_file)
         if errors:
             print(f"INVALID: {len(errors)} error(s)", file=sys.stderr)
             for e in errors:
@@ -112,7 +123,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         return 0
 
     if args.command == "generate":
-        out = json.dumps(convert(load(args.record), args.target), indent=2)
+        record = load(args.record, args.schema_file)
+        out = json.dumps(convert(record, args.target), indent=2)
         if args.output:
             args.output.write_text(out + "\n", encoding="utf-8")
             print(f"wrote {args.output}", file=sys.stderr)
@@ -127,6 +139,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         catalog=args.catalog,
         absolute=args.absolute,
         validate=args.validate,
+        schema_file=args.schema_file,
     )
     print(f"built {len(built)}: {', '.join(built)}")
     return 0
