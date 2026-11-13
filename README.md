@@ -184,7 +184,10 @@ Collection and the first Item of each data entry. The schemas are downloaded.
 
 ## Status
 
-MVP, targeting v0.5.0 of the standard. STAC output validates against the
+MVP, targeting v0.5.0 of the standard. A record that names another minor or
+major release is still converted, with a warning that some fields may not be
+carried. Bump `MAPPED_VERSION` in `targets/stac/collection.py` with the
+mappings. STAC output validates against the
 official STAC schemas (`test_pystac_schema_validation` passes with network).
 Implemented so far:
 

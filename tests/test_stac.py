@@ -104,6 +104,15 @@ def test_collection():
     assert out["item_assets"]["days"]["title"] == "days"
 
 
+def test_a_record_of_another_release_is_flagged(caplog):
+    convert(RECORD | {"cdh_schema_version": "v0.6.0"})
+    assert "demo is v0.6.0, and this tool maps v0.5.0" in caplog.text
+    caplog.clear()
+    # A patch release changes no field
+    convert(RECORD | {"cdh_schema_version": "v0.5.3"})
+    assert caplog.text == ""
+
+
 def test_contacts_of_one_organization_are_one_provider():
     contacts = [
         {"name": "A", "organization": "Org", "roles": ["producer", "maintainer"]},

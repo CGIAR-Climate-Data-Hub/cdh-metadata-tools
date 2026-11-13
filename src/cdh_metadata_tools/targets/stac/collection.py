@@ -29,6 +29,9 @@ from .template import File, expand, structures_of
 
 log = logging.getLogger(__name__)
 
+# The release of the standard these mappings were written for. Bump it with them
+MAPPED_VERSION = "v0.5.0"
+
 PROVIDER_ROLES = {role.value for role in pystac.ProviderRole}
 
 # The CDH vocabularies are identified by their unversioned address
@@ -79,6 +82,15 @@ def summary(record: dict, folder: Path) -> dict:
 
 def to_collection(record: dict) -> pystac.Collection:
     """Build a standalone Collection. Raises ValueError if the record has no bbox."""
+    version = record["cdh_schema_version"]
+    # A patch release changes no field, so only the major and minor parts are compared
+    if version.split(".")[:2] != MAPPED_VERSION.split(".")[:2]:
+        log.warning(
+            "%s is %s, and this tool maps %s. Some fields may not be carried",
+            record["id"],
+            version,
+            MAPPED_VERSION,
+        )
     collection = pystac.Collection(
         id=record["id"],
         title=record["title"],
