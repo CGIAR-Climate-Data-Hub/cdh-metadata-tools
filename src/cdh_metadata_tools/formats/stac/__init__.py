@@ -10,6 +10,7 @@ from pystac.extensions.scientific import ScientificExtension
 from pystac.extensions.version import VersionExtension
 from pystac.utils import datetime_to_str
 
+from cdh_metadata_tools.formats import get
 from cdh_metadata_tools.validation import SPEC_URL
 
 from .common import (
@@ -18,7 +19,6 @@ from .common import (
     add_file_size,
     bboxes,
     cdh_extension,
-    get,
     interval,
     kind,
     period,

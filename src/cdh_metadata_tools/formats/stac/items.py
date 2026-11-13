@@ -14,6 +14,7 @@ from urllib.request import urlopen
 import pystac
 from pystac.extensions.projection import ProjectionExtension
 
+from cdh_metadata_tools.formats import get
 from cdh_metadata_tools.validation import FetchError
 
 from .common import (
@@ -21,7 +22,6 @@ from .common import (
     add_file_size,
     cdh_extension,
     footprint,
-    get,
     interval,
     kind,
     period,

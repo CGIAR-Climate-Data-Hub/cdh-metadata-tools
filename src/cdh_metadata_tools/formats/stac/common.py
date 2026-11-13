@@ -10,6 +10,7 @@ import pystac
 from pystac.extensions.base import ExtensionManagementMixin
 from pystac.extensions.file import FileExtension
 
+from cdh_metadata_tools.formats import get
 from cdh_metadata_tools.validation import SPEC_URL
 
 from .template import TOKEN, structures_of
@@ -50,14 +51,6 @@ def kind(record: dict, entry: dict) -> str:
 def cdh_extension(record: dict) -> str:
     """URL of the cgiar-cdh STAC extension, pinned to the release the record names."""
     return f"{SPEC_URL}/{record['cdh_schema_version']}/encodings/stac/schema.json"
-
-
-def get(record: dict, path: str):
-    """Look up a dotted path, None if any part is missing."""
-    value = record
-    for key in path.split("."):
-        value = value.get(key) if isinstance(value, dict) else None
-    return value
 
 
 class AlternateAssets(ExtensionManagementMixin[pystac.Item | pystac.Collection]):
