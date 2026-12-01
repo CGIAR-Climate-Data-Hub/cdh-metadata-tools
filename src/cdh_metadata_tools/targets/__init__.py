@@ -6,12 +6,18 @@ A target exposes two functions, both taking a checked record (see `io.load`):
 - `summary(record: dict, folder: Path) -> dict`: what the target would publish, as a
   few counts for `metadata-tools info`. `folder` is where the record file lives.
 
-Both raise ValueError when the target cannot hold the record.
+Both raise Unsupported when the target has no form for the record, and any other
+ValueError when the record is at fault.
 """
 
 from importlib import import_module
 from pathlib import Path
 from pkgutil import iter_modules
+
+
+class Unsupported(ValueError):
+    """The target has no form for this record. `build` leaves it out and carries on."""
+
 
 TARGETS = sorted(module.name for module in iter_modules(__path__))
 

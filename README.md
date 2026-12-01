@@ -170,3 +170,7 @@ such as an inventory CSV.
 
 `build` checks its output against the STAC schemas: the root catalog, every Collection and the first
 Item of each data entry. The schemas are downloaded. `--no-validate` skips the check.
+
+A record STAC has no form for, such as one with no `spatial.bbox`, is left out with a warning. Any
+other fault in a record, such as an inventory that lists a file twice, stops the build with exit
+code 2 and leaves the output's catalog as it was.

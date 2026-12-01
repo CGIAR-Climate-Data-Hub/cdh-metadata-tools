@@ -14,6 +14,7 @@ import rustac
 from pystac.layout import TemplateLayoutStrategy
 
 from cdh_metadata_tools.io import load
+from cdh_metadata_tools.targets import Unsupported
 
 from .collection import to_collection
 from .items import to_items
@@ -83,7 +84,9 @@ def build(
         record = load(path, schema_file)
         try:
             _write(record, path.parent, root, out_dir / record["id"], validate)
-        except ValueError as error:
+        except Unsupported as error:
+            # Any other fault in a record stops the build here, before the root is
+            # written or a stale collection removed, so it cannot unpublish a dataset
             log.warning("skipped %s", error)
             continue
         built.append(record["id"])
@@ -108,7 +111,8 @@ def _write(
 ) -> None:
     """Convert one record and replace its output folder.
 
-    Raises ValueError, before anything is written, if the record cannot be encoded as STAC.
+    Raises before anything is written: Unsupported if STAC has no form for the record,
+    any other ValueError if the record is at fault.
     """
     collection = to_collection(record)
     items = to_items(record, folder, validate=validate)

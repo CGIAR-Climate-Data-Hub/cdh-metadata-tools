@@ -10,6 +10,7 @@ from pystac.extensions.version import VersionExtension
 from pystac.utils import datetime_to_str
 
 from cdh_metadata_tools.io import get
+from cdh_metadata_tools.targets import Unsupported
 from cdh_metadata_tools.validation import SPEC_URL
 
 from .assets import add_alternates, add_file_size, describe
@@ -81,7 +82,7 @@ def summary(record: dict, folder: Path) -> dict:
 
 
 def to_collection(record: dict) -> pystac.Collection:
-    """Build a standalone Collection. Raises ValueError if the record has no bbox."""
+    """Build a standalone Collection. Raises Unsupported if the record has no bbox."""
     version = record["cdh_schema_version"]
     # A patch release changes no field, so only the major and minor parts are compared
     if version.split(".")[:2] != MAPPED_VERSION.split(".")[:2]:
@@ -247,7 +248,7 @@ def _extent(record: dict) -> pystac.Extent:
     try:
         boxes = bboxes(get(record, "spatial.bbox"))
     except ValueError as error:
-        raise ValueError(
+        raise Unsupported(
             f"{record['id']}: {error}, cannot be a STAC Collection"
         ) from error
     return pystac.Extent(

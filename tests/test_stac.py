@@ -781,17 +781,35 @@ def test_root_catalog_comes_from_a_template(tmp_path):
     assert ("child", "https://example.org/stale/collection.json") not in links
 
 
-def test_only_referenced_side_files_are_published(tmp_path, caplog):
+def test_only_referenced_side_files_are_published(tmp_path):
     records, out = tmp_path / "records", tmp_path / "out"
     (write_record(records, "a") / "stray.txt").write_text("not referenced")
-    # `b` points outside its own folder, so it is skipped
-    outside = GUIDE | {"locations": [{"url": "../a/guide.md"}]}
-    write_record(records, "b", additional_assets=[outside])
 
     assert build(records, out, "https://x.org") == ["a"]
     assert (out / "a" / "guide.md").read_text() == "read me"
     assert not (out / "a" / "stray.txt").exists()
-    assert "is not a file beside the record" in caplog.text
+
+
+def test_a_record_stac_cannot_hold_is_left_out(tmp_path, caplog):
+    records, out = tmp_path / "records", tmp_path / "out"
+    write_record(records, "a")
+    write_record(records, "b", spatial={})
+
+    assert build(records, out, "https://x.org") == ["a"]
+    assert "skipped b: no spatial.bbox" in caplog.text
+
+
+def test_a_record_at_fault_stops_the_build(tmp_path):
+    records, out = tmp_path / "records", tmp_path / "out"
+    write_record(records, "a")
+    build(records, out, "https://x.org")
+
+    # `a` now points outside its own folder. Its collection stays published
+    outside = GUIDE | {"locations": [{"url": "../b/guide.md"}]}
+    write_record(records, "a", additional_assets=[outside])
+    with pytest.raises(ValueError, match="is not a file beside the record"):
+        build(records, out, "https://x.org")
+    assert (out / "a" / "collection.json").exists()
 
 
 def test_links_are_relative_by_default(tmp_path):
